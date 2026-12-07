@@ -37,7 +37,8 @@ return {
 	S247_time 					= DbOption.new():setValue(6):slider(Range(1, 24)),
 	RF10						= DbOption.new():setValue(false):checkbox(), 
 
-	AIEN						= DbOption.new():setValue(false):checkbox(), 
+	AIEN						= DbOption.new():setValue(true):checkbox(), 
+	AIEN_AS						= DbOption.new():setValue(false):checkbox(), 
 
 	HTML_coa					= DbOption.new():setValue(0):combo({DbOption.Item(_('All')):Value(0),
 																	DbOption.Item(_('Blue only')):Value(1),

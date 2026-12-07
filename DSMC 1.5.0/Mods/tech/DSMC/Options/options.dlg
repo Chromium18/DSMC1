@@ -737,6 +737,44 @@ dialog = {
 					},
 					["type"] = "ComboList",
 				},		
+				["AIENCheckbox"] = {
+					["params"] = {
+						["bounds"] = {
+								["h"] = verticalBound,
+								["w"] = width, 
+								["x"] = leftMargin1,
+								["y"] = verticalStack*15,
+						},
+						["enabled"] = true,
+						["state"] = false,
+						["tabOrder"] = 0,
+						["text"] = "$AIEN_txt",
+						["tooltip"] = "If checked, DSMC loads the AIEN script at mission start: ground AI reactions, artillery fire missions, suppression, dismount and initiative",
+						["visible"] = true,
+						["zindex"] = 0,
+					},
+					["skin"] = CheckBoxSkin,
+					["type"] = "CheckBox",
+				},
+				["AIEN_ASCheckbox"] = {
+					["params"] = {
+						["bounds"] = {
+								["h"] = verticalBound,
+								["w"] = width, 
+								["x"] = leftMargin1,
+								["y"] = verticalStack*15.75,
+						},
+						["enabled"] = true,
+						["state"] = false,
+						["tabOrder"] = 0,
+						["text"] = "$AIEN_AS_txt",
+						["tooltip"] = "Requires AIEN. If checked, a ground group hit by armored enemies asks for air support: 2 attack helicopters take off from the nearest airbase/FARP of its coalition with them in the warehouse. It creates new groups",
+						["visible"] = true,
+						["zindex"] = 0,
+					},
+					["skin"] = CheckBoxSkin,
+					["type"] = "CheckBox",
+				},
 				
 				["DEBUGCheckbox"] = {
 					["params"] = {

@@ -22,6 +22,7 @@ cdata =
 	RF10_txt							= _("Remove F10 menù option to save the mission"), 
 
 	AIEN_txt							= _("AI enhancement: AIEN script integration"),
+	AIEN_AS_txt							= _("AIEN air support: attack helicopters respond to armored attacks"),
 	HTML_coa_txt						= _("Generate SITREP for: "),
 	
 	DEBUG_txt							= _("Enable detail debug mode. WARNING: activate only for reproduce a bug"),
