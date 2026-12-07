@@ -495,6 +495,8 @@ local function startDSMCprocess()
 								opt_EMDB_var		= pl_data.EXCL_var
 								opt_DYNC_var		= pl_data.DYNC
 								opt_DEBUG_var		= pl_data.DEBUG
+								opt_AIEN_var		= pl_data.AIEN
+								opt_AIEN_AS_var		= pl_data.AIEN_AS
 
 								--opt_CTLD1_var		= pl_data.CTLD1
 								--opt_CTLD2_var		= pl_data.CTLD2
@@ -585,6 +587,8 @@ local function startDSMCprocess()
 			RF10_var							= opt_RF10_var 
 			EMBD_var							= opt_EMDB_var 
 			DYNC_var 							= opt_DYNC_var
+			AIEN_var							= opt_AIEN_var ~= false -- default on, as in optionsDb
+			AIEN_AS_var							= opt_AIEN_AS_var
 
 		else
 			DEBUG_var							= DSMC_DebugMode
@@ -600,6 +604,8 @@ local function startDSMCprocess()
 			RF10_var							= DSMC_DisableF10save
 			EMBD_var							= DSMC_Excl_Tag
 			DYNC_var 							= DSMC_DynamicCoalitions
+			AIEN_var							= DSMC_enhancedAIbehaviour
+			AIEN_AS_var							= DSMC_AIEN_airSupport
 
 		end
 
@@ -716,6 +722,8 @@ local function startDSMCprocess()
 		writeDebugBase(DSMC_ModuleName .. ": EMBD_var = " ..tostring(EMBD_var))
 		--writeDebugBase(DSMC_ModuleName .. ": FLAG_var = " ..tostring(FLAG_var))
 		writeDebugBase(DSMC_ModuleName .. ": DYNC_var = " ..tostring(DYNC_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_var = " ..tostring(AIEN_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_AS_var = " ..tostring(AIEN_AS_var))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_var = " ..tostring(STTS_var))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_path = " ..tostring(STTS_path))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_rAM = " ..tostring(STTS_rAM))
@@ -1007,6 +1015,22 @@ local function startDSMCprocess()
 							writeDebugDetail(DSMC_ModuleName .. ": tblThreats injected in EMBD")
 						else
 							writeDebugDetail(DSMC_ModuleName .. ": can't inject tblThreats in EMBD")
+						end
+
+						-- AIEN script integration: loaded after EMBD.tblThreatsRange, so AIEN can use DSMC threat ranges
+						if AIEN_var == true then
+							local a = io.open(DSMCdir .. "AIEN.lua", "r")
+							if a then
+								local AIENcode = tostring(a:read("*all"))
+								a:close()
+								UTIL.inJectCode("AIENcode", AIENcode)
+								UTIL.inJectCode("AIENconfig", "if AIEN and AIEN.config and AIEN.performPhaseCycle then AIEN.config.airsupport = " .. tostring(AIEN_AS_var == true) .. "; timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + 3); env.info(\"AIEN: initialized by DSMC, airsupport = " .. tostring(AIEN_AS_var == true) .. "\") end")
+								writeDebugDetail(DSMC_ModuleName .. ": AIEN injected, airsupport = " .. tostring(AIEN_AS_var == true))
+							else
+								writeDebugBase(DSMC_ModuleName .. ": AIEN.lua not found")
+							end
+						else
+							writeDebugDetail(DSMC_ModuleName .. ": AIEN not required")
 						end
 
 						writeDebugDetail(DSMC_ModuleName .. ": loaded all variables")

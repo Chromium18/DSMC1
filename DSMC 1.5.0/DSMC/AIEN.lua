@@ -50,7 +50,7 @@ AIEN                            = {}        -- don't change this
 -- ############################################################################################################
 
 AIEN.config = {}
-AIEN.config.dontInitialize      = true     -- if true, AIEN will not initialize; instead, you'll have to run it from your own code - it's useful when you want to override some functions/parameters before the initialization takes place
+AIEN.config.dontInitialize      = true      -- if true, AIEN will not initialize; instead, you'll have to run it from your own code - it's useful when you want to override some functions/parameters before the initialization takes place
 
 -- coalition affected by the script
 AIEN.config.blueAI 		        = true 		-- true/false. If true, the AI enhancement will be applied to the blue coalition ground groups, else, no script effect will take place
@@ -60,6 +60,7 @@ AIEN.config.redAI			    = true 		-- true/false. If true, the AI enhancement will
 AIEN.config.firemissions        = true      -- true/false. If true, each artillery in the coalition will fire automatically at available targets provided by other ground units and drones
 AIEN.config.reactions           = true      -- true/false. If true, when a mover group gets an hit, it will react accordingly to its skills and to its situational awareness, not staying there taking hits without doing nothing
 AIEN.config.suppression         = true      -- true/false. If true, once a group take fire from arty or air and it's not armoured, it will be suppressed for 15-45 seconds and won't return fire. Require reactions to be set as 'true'
+AIEN.config.airsupport          = false    -- true/false. [AS] If true, a group hit by an armored ground enemy asks for air support: 2 attack helicopters take off from the nearest airbase/FARP of its coalition that has them in the warehouse, hunt armored vehicles around the enemy and come back. Handled in the main loop (update_AIRSUPPORT), not a reaction. It creates new groups, so it's off by default. Options: airSupport* below
 AIEN.config.dismount 		    = true 	-- true/false. //BEWARE: CAN AFFECT PERFORMANCES ON LOW END SYSTEMS // Thanks to MBot's original script, if true AI ground units with infantry transport capabilities (mainly APC/IFV/Trucks) will dismount soldiers with rifle, rpg and sometimes mandpads when appropriate
 AIEN.config.initiative 		    = true 		-- true/false. If true, the ground groups will take limited initiative of attack or advance if intel and terrain allow them
 --AIEN.config.conquer 		    = true 		-- true/false. If true, the ground groups will look for nearby towns or DCS ground markers and will try to move there if intel and terrain allow them (this is limited in space cause it's designed to work appropriately with DSMC 2)
@@ -74,6 +75,7 @@ AIEN.config.maxGroupInMovement  = 10        -- number, used to limit the maximum
 
 -- User bug report: prior to report a bug, please try reproducing it with this variable set to "true"
 AIEN.config.AIEN_debugProcessDetail = false
+AIEN.config.markerDebug         = false -- [DBG] true: reactions and counter battery draw on the F10 map what they decided (labels start with the group name, marks disappear after 60 s). Set to false for normal missions
 
 
 -- ############################################################################################################
@@ -119,6 +121,29 @@ AIEN.config.proxyBuildingDistance			  = 4000              -- m, if buildings are
 AIEN.config.proxyUnitsDistance                = 5000              -- m, if units are within this distance value, they are considered "close"
 AIEN.config.supportDistance					  = 8000			  -- m, maximum distance for evaluating support or cover movements when under attack
 AIEN.config.withrawDist                       = 15000             -- m, maximum distance for withdraw manoeuvre nearby a friendly support unit
+AIEN.config.withdrawAwayDist                  = 5000              -- m, [WD] withdraw when no friendly group is available in the right direction: the group moves about this far away from the shooter (randomized 80%-120%)
+AIEN.config.airSupportMinRange                = 5000              -- m, [AS] airbases closer than this to the group under attack are not used
+AIEN.config.airSupportMaxRange                = 60000             -- m, [AS] airbases farther than this are not used
+AIEN.config.airSupportCooldown                = 1200              -- s, [AS] minimum time between two air support missions of the same coalition
+AIEN.config.airSupportRequestTimeout          = 300               -- s, [AS] a request not served within this time (cooldown, no base available...) is dropped
+AIEN.config.airSupportMaxActive               = 4                 -- [AS] maximum number of air support missions (helicopter groups) alive at the same time for each coalition
+AIEN.config.airSupportZoneRadiusMin           = 2000              -- m, [AS] the helicopters hunt armored vehicles within a radius around the shooter: a random value between Min and Max, new at every request
+AIEN.config.airSupportZoneRadiusMax           = 4000              -- m, [AS] see airSupportZoneRadiusMin
+AIEN.config.airSupportDuration                = 1200              -- s, [AS] hunting time, then the helicopters return to the airbase and land
+AIEN.config.airSupportUseNeutralBases         = false             -- [AS] true: neutral airbases and FARPs can be used too (the F10 test menu always uses them). An airbase with unlimited aircraft in its warehouse gets a standard list of attack helicopters of the right family
+AIEN.config.airSupportCopyPayload             = true              -- [AS] true: the helicopters get a copy of the loadout of a helicopter of the same type already in the mission file, if any. false (or none found): no loadout is set, DCS uses its default for the type
+AIEN.config.airSupportPayloads                = {}                -- [AS] optional loadouts by helicopter type, i.e. AIEN.config.airSupportPayloads["Mi-28N"] = { pylons = {...}, fuel = ..., flare = ..., chaff = ..., gun = 100 } (same format as the "payload" table of a unit in the mission file). Used before anything else
+AIEN.config.airSupportNeedWarehouse           = true              -- [AS] true: only helicopters present in the airbase warehouse are used. false: warehouse not checked (standard list of attack helicopters of the right family)
+AIEN.config.groundSupportMaxShooterDist       = 5000              -- m, [GS] ground support is not called for a group that is hit by a known shooter farther than this (artillery and other long range fire don't call for ground support)
+
+-- [CB] Optional hook for mission designers. In your own mission script (loaded AFTER AIEN) define:
+--   function AIEN.onReaction(groupName, reactionName, coalitionSide, info) ... end
+-- AIEN calls it every time a group successfully performs a reaction (also from AIEN_testReactions). Example: start a QRF or a CAS when a convoy reports "under attack".
+--   groupName     string, name of the group that reacts
+--   reactionName  string, i.e. "ac_coverTerrain", "ac_flank", "ac_evadeSoft", "ac_retreat", "ac_panic", ...
+--   coalitionSide number, coalition.side of the group
+--   info          table {ownPos = vec3 of the hit unit, tgtPos = vec3 of the shooter (can be nil), group = the Group object}
+-- Errors inside your function are caught and written to dcs.log, they never stop AIEN. Leave AIEN.onReaction nil to disable it (default).
 
 
 
@@ -142,9 +167,9 @@ end
 --## LOCAL GENERAL INFORMATIONS VARIABLES (mostly used for debug log and info)
 local ModuleName  						= "AIEN"
 local MainVersion 						= "1"
-local SubVersion 						= "4"
-local Build 							= "0191"
-local Date								= "2025.12.08"
+local SubVersion 						= "5"
+local Build 							= "0201"
+local Date								= "2026.12.07"
 
 --## LOCAL LOW LEVEL VARIABLES
 
@@ -178,6 +203,7 @@ end
 local groundgroupsDb    = {} -- used for general purpose on groups command
 local droneunitDb       = {} -- used mostly for artillery control
 local intelDb           = {} -- used for any enemy assessment evaluation. The getSA function is used for populating the db
+local airSupportDb      = {} -- [AS] air support requests, by group id, filled by event_hit and served by update_AIRSUPPORT
 local mountedDb         = {} -- used for assign infantry teams to each capable vehicle or trucks
 local infcarrierDb      = {} -- used for store infantry carriers informations (i.e. available space)
 
@@ -257,7 +283,7 @@ local skills = {
 
 -- used for define infantry teams carrier capacity by attribute. BEWARE: the table key are not "classes", are actual DCS attributes enum. Don't add "casual" things, stick to them. You can find a list here: https://wiki.hoggitworld.com/view/DCS_enum_attributes 
 local dismountCarriers = {
-    ["Trucks"] = 16,    -- this should be handled as a 3 teams of 4 each
+    ["Trucks"] = 16,    -- this is handled as 4 teams of 4 each (floor(16/4))
     ["APC"] = 8,        -- this should be handled as a 2 teams of 4 each
     ["IFV"] = 5,        -- this should be handled as a 1 teams of 4 each
 }
@@ -322,16 +348,17 @@ if env.mission and env.mission.date and env.mission.date.Year then
         env.info(("AIEN mission date: " .. tostring(y)))
     end
 
-    if y < 1980 then
-        dismountTeamsWest["manpads"] = nil
-        if AIEN.config.AIEN_debugProcessDetail == true then
-            env.info(("AIEN removed stinger"))
-        end
-    elseif y < 1970 then
+    -- the most restrictive condition must be checked first, otherwise "y < 1980" would catch every year below 1970 too and the "all manpads" branch would never run
+    if y < 1970 then
         dismountTeamsEast["manpads"] = nil
         dismountTeamsWest["manpads"] = nil
         if AIEN.config.AIEN_debugProcessDetail == true then
             env.info(("AIEN removed all manpads"))
+        end
+    elseif y < 1980 then
+        dismountTeamsWest["manpads"] = nil
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info(("AIEN removed stinger"))
         end
     end
 end
@@ -10195,6 +10222,113 @@ local function moveToPoint(group, Vec3destination, destRadius, destInnerRadius, 
 end
 
 
+-- [DBG-BEGIN] map marks used by the markerDebug variable of the reactions (branch claude/aien-work). Marks are kept per name, a new drawing with the same name replaces the old marks.
+-- Used only when AIEN.config.markerDebug is true (see the config area). To remove the visual debug: set it to false, or delete the "[DBG]" lines and this block.
+local ctMarks = {}
+local ctMarkId = 771000
+local function ctClearMarks(gName) -- no argument: removes all the marks
+    for name, ids in pairs(ctMarks) do
+        if gName == nil or gName == name then
+            for _, id in ipairs(ids) do
+                pcall(trigger.action.removeMark, id)
+            end
+            ctMarks[name] = nil
+        end
+    end
+end
+AIEN.ctClearMarks = ctClearMarks
+
+local dbgMarkLife = 60 -- s, the marks disappear after this time (a new drawing for the same name replaces them earlier)
+local function dbgExpire(gName, ids) -- removes the marks after dbgMarkLife, unless they have already been replaced by a newer drawing
+    timer.scheduleFunction(function()
+        if ctMarks[gName] == ids then
+            ctClearMarks(gName)
+        end
+        return nil
+    end, nil, timer.getTime() + dbgMarkLife)
+end
+
+local function dbgName(group) -- group name, or a default if the group can't be read
+    local ok, n = pcall(function() return group:getName() end)
+    if ok and n then
+        return n
+    end
+    return "group"
+end
+
+-- draws a list of simple shapes on the F10 map
+-- shapes: {t="line", a=vec3, b=vec3, c=color, lt=lineType}, {t="circle", p=vec3, r=radius, c=color, nofill=true}, {t="text", p=vec3, s=text, c=color}
+local function dbgDrawShapes(gName, shapes)
+    ctClearMarks(gName)
+    local ids = {}
+    ctMarks[gName] = ids
+    local function nid()
+        ctMarkId = ctMarkId + 1
+        ids[#ids + 1] = ctMarkId
+        return ctMarkId
+    end
+    for _, sh in ipairs(shapes) do
+        local c = sh.c or {1, 1, 1, 1}
+        if sh.t == "line" then
+            pcall(trigger.action.lineToAll, -1, nid(), {x = sh.a.x, y = 0, z = sh.a.z}, {x = sh.b.x, y = 0, z = sh.b.z}, c, sh.lt or 1, true)
+        elseif sh.t == "circle" then
+            local fill = {c[1], c[2], c[3], 0.3}
+            if sh.nofill then
+                fill = {0, 0, 0, 0}
+            end
+            pcall(trigger.action.circleToAll, -1, nid(), {x = sh.p.x, y = 0, z = sh.p.z}, sh.r, c, fill, sh.lt or 1, true)
+        elseif sh.t == "text" then
+            pcall(trigger.action.textToAll, -1, nid(), {x = sh.p.x, y = 0, z = sh.p.z}, c, {0, 0, 0, 0.35}, 12, true, tostring(gName) .. ": " .. tostring(sh.s)) -- group name first, so it is clear who does what
+        end
+    end
+    dbgExpire(gName, ids)
+end
+-- [DBG-END]
+
+-- [HX-BEGIN] helper getAwayPoint, shared by ac_withdraw, ac_retreat and ac_evadeSoft (branch claude/aien-work). Needed as long as one of them uses it.
+-- looks for a point that is away from tgtPos, in a fan of +-50 degrees around the direction "from the shooter through the group".
+-- dist: wanted distance in m (randomized 80%-120%). preferRoad: when true, candidate points snap to a road within 300 m, and road points are preferred.
+-- returns the best point (vec3) and a boolean (true if it is on a road), or nil if no valid land point was found.
+local function getAwayPoint(ownPos, tgtPos, dist, preferRoad)
+    local dx = ownPos.x - tgtPos.x
+    local dz = ownPos.z - tgtPos.z
+    local len = math.sqrt(dx * dx + dz * dz)
+    if len < 1 then
+        local a = 2 * math.pi * math.random()
+        dx, dz = math.cos(a), math.sin(a)
+    else
+        dx, dz = dx / len, dz / len
+    end
+    local best, bestRoad, bestScore = nil, false, nil
+    for i = 0, 11 do
+        local off = math.rad(-50 + 100 * i / 11)
+        local ca, sa = math.cos(off), math.sin(off)
+        local rx = dx * ca - dz * sa
+        local rz = dx * sa + dz * ca
+        local d = dist * (0.8 + 0.4 * math.random())
+        local x = ownPos.x + rx * d
+        local z = ownPos.z + rz * d
+        local onRoad = false
+        if preferRoad == true then
+            local okR, qx, qz = pcall(land.getClosestPointOnRoads, 'roads', x, z)
+            if okR and qx and qz and math.sqrt((qx - x) ^ 2 + (qz - z) ^ 2) < 300 then
+                x, z = qx, qz
+                onRoad = true
+            end
+        end
+        local st = land.getSurfaceType({x = x, y = z})
+        if st == 1 or st == 4 then
+            local p = {x = x, y = land.getHeight({x = x, y = z}), z = z}
+            local score = math.sqrt((p.x - tgtPos.x) ^ 2 + (p.z - tgtPos.z) ^ 2) + (onRoad and 1500 or 0)
+            if not bestScore or score > bestScore then
+                best, bestRoad, bestScore = p, onRoad, score
+            end
+        end
+    end
+    return best, bestRoad
+end
+-- [HX-END]
+
 --###### COUNTER BATTERY FIRE ######################################################################
 
 local function counterBattery(hitPos, tgtPos, coa) -- this function emulates counter battery fire
@@ -10237,6 +10371,7 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
 
                     -- check for near radar within 50 km, if there, return closer distance
                     local closestRange = AIEN.config.counterBatteryRadarRange
+                    local radarPos = nil -- [DBG]
                     local _volume = {
                         id = world.VolumeType.SPHERE,
                         params = {
@@ -10252,12 +10387,45 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                                     local d = getDist(_obj:getPoint(), hitPos)
                                     if d < closestRange then
                                         closestRange = d
+                                        radarPos = _obj:getPoint() -- [DBG]
                                     end
                                 end
                             end
                         end)
                     end
                     world.searchObjects(Object.Category.UNIT, _volume, _search)
+
+                    -- [DBG] drawing of the evaluation. note: result is a short text, extra is the aim point and its error radius when the fire is planned
+                    local function dbgCB(result, aim, errRadius)
+                        if AIEN.config.markerDebug ~= true then
+                            return
+                        end
+                        local okA, aPos = pcall(function() return arty:getUnit(1):getPoint() end)
+                        local shapes = {
+                            {t = "circle", p = hitPos, r = 12, c = {1, 1, 1, 1}},
+                            {t = "text", p = {x = hitPos.x + 20, z = hitPos.z}, s = "COUNTERBATTERY: " .. result, c = {1, 1, 1, 1}},
+                            {t = "circle", p = tgtPos, r = 25, c = {1, 0.3, 0.3, 1}},
+                            {t = "text", p = {x = tgtPos.x + 30, z = tgtPos.z}, s = "posizione reale del tiratore", c = {1, 0.3, 0.3, 1}},
+                        }
+                        if okA and aPos then
+                            shapes[#shapes + 1] = {t = "circle", p = aPos, r = 40, c = {0.3, 1, 0.3, 1}}
+                            shapes[#shapes + 1] = {t = "text", p = {x = aPos.x + 50, z = aPos.z}, s = "artiglieria disponibile", c = {0.3, 1, 0.3, 1}}
+                        end
+                        if radarPos then
+                            shapes[#shapes + 1] = {t = "circle", p = radarPos, r = 40, c = {0.3, 0.9, 0.9, 1}}
+                            shapes[#shapes + 1] = {t = "text", p = {x = radarPos.x + 50, z = radarPos.z}, s = "radar (" .. tostring(math.floor(closestRange)) .. " m dal punto colpito)", c = {0.3, 0.9, 0.9, 1}}
+                            shapes[#shapes + 1] = {t = "line", a = radarPos, b = hitPos, c = {0.3, 0.9, 0.9, 1}, lt = 2}
+                        end
+                        if aim then
+                            shapes[#shapes + 1] = {t = "circle", p = aim, r = math.max(errRadius or 20, 20), c = {1, 0.55, 0, 1}, nofill = true}
+                            shapes[#shapes + 1] = {t = "text", p = {x = aim.x + 30, z = aim.z}, s = "punto di tiro (errore " .. tostring(math.floor(errRadius or 0)) .. " m)", c = {1, 0.55, 0, 1}}
+                        end
+                        pcall(dbgDrawShapes, dbgName(arty), shapes)
+                    end
+
+                    if closestRange >= AIEN.config.counterBatteryRadarRange then
+                        dbgCB("nessun radar entro " .. tostring(math.floor(AIEN.config.counterBatteryRadarRange)) .. " m")
+                    end
 
                     if closestRange < AIEN.config.counterBatteryRadarRange then
                         local f = math.floor((1-(closestRange/AIEN.config.counterBatteryRadarRange)^2)*100)
@@ -10266,6 +10434,7 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                             local a = math.floor( ((closestRange/AIEN.config.counterBatteryRadarRange)^1.5)*300)
                             local fpos = getRandTerrainPointInCircle(tgtPos, a, 1)
                             if fpos then
+                                dbgCB("tiro pianificato (probabilita " .. tostring(f) .. "%, tirato " .. tostring(r) .. ")", fpos, a)
                                 local t = aie_random(math.floor(AIEN.config.counterBatteryPlanDelay*0.65), math.floor(AIEN.config.counterBatteryPlanDelay*1.35))
                                 
                                 if AIEN.config.message_feed == true then
@@ -10302,6 +10471,7 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                             end
 
                         else
+                            dbgCB("non pianificato (probabilita " .. tostring(f) .. "%, tirato " .. tostring(r) .. ")")
                             if AIEN.config.AIEN_debugProcessDetail == true then
                                 env.info((tostring(ModuleName) .. ", counterBattery f=" .. tostring(f) .. ", r=" .. tostring(r) .. " failed"))
                             end
@@ -10554,6 +10724,52 @@ local function defineTroopsNumber(unit)
         end
     end
     return 0
+end
+
+-- loads the pre-assigned infantry teams on a single carrier unit (IFV, APC, Trucks). It follows the same logic used at mission start in populate_Db,
+-- and it is used for the carriers that appear later in the mission (see event_birth)
+local function loadDismountTeams(un, coa)
+    if un and un:isExist() then
+        local people = defineTroopsNumber(un)
+        if people > 0 then
+            local uId = un:getID()
+            infcarrierDb[uId] = people
+
+            local refTbl = dismountTeamsWest
+            if coa == 1 then
+                refTbl = dismountTeamsEast
+            end
+
+            local function loadTeam()
+                local r = aie_random(1,100)
+                local c = nil
+                local lim = 0
+                for _, tData in pairs(refTbl) do
+                    if r > tData.p and tData.p > lim then
+                        c = tData.c
+                        lim = tData.p
+                    end
+                end
+
+                if c then
+                    local curMount = mountedDb[uId] or {}
+                    curMount[#curMount+1] = c
+                    mountedDb[uId] = curMount
+                    infcarrierDb[uId] = infcarrierDb[uId] - #c
+                end
+            end
+
+            for i = 1, math.floor(people/4) do
+                if infcarrierDb[uId] >= 4 then
+                    loadTeam()
+                end
+            end
+
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", loadDismountTeams: loaded " .. tostring(un:getName()) .. ", free places " .. tostring(infcarrierDb[uId])))
+            end
+        end
+    end
 end
 
 local function deployTroops(unit, exactPos)
@@ -10814,7 +11030,7 @@ local function groupMountTeam(group)
     -- the original vehicle is defined in a very "stupid" way: by searching unit name in the others groups nearby, which should be there
     -- in the dismounted group name. It's a very "hardcoded" convetion, I know, but still less complicated than many other solutions
     -- and does not require to track troops in another separated db (which already are too many to me)
-    -- timing of 7 mins (420 s) seems reasonable to me for the regrouping of the dismounted troops, given the 2 km range.
+    -- timing: the dismounted troops are called back after AIEN.config.remountTime (600 s by default). Once they have been ordered to move (2 km range), mountTeam waits a further 600 s before extractTroops loads them back on board.
 
     if group and group:isExist() == true and #group:getUnits() > 0 then
         for _, uData in pairs(group:getUnits()) do 
@@ -10873,7 +11089,7 @@ local function groupCheckForManpad(group)
     return nil
 end
 
-local function groupDeployManpad(group) -- this won't trigger the deploy of any kind of troops, but only for the manpad team (if there)
+local function groupDeployManpad(group) -- only vehicles carrying a manpad team are considered, but deployTroops then dismounts ALL the teams loaded on that vehicle, not only the manpad one
 	if group and group:isExist() then
 		local manpadTeams = groupCheckForManpad(group)
         if AIEN.config.AIEN_debugProcessDetail == true then
@@ -10929,6 +11145,12 @@ local function ac_accelerate(group, ownPos, tgtPos, resume, sa, skill) -- self-e
             local c = group:getController()
             if c then
                 c:setSpeed(30, true) -- 30 m/s = 108 km/h
+                if AIEN.config.markerDebug == true and ownPos then -- [DBG]
+                    pcall(dbgDrawShapes, dbgName(group), {
+                        {t = "circle", p = ownPos, r = 40, c = {1, 0.9, 0, 1}},
+                        {t = "text", p = {x = ownPos.x + 50, z = ownPos.z}, s = "ACCELERATE", c = {1, 0.9, 0, 1}},
+                    })
+                end
                 return true
             else
                 if AIEN.config.AIEN_debugProcessDetail then
@@ -10957,6 +11179,12 @@ local function ac_disperse(group, ownPos, tgtPos, resume, sa, skill) -- basicall
     
     if group then
         groupAllowDisperse(group)
+        if AIEN.config.markerDebug == true and ownPos then -- [DBG]
+            pcall(dbgDrawShapes, dbgName(group), {
+                {t = "circle", p = ownPos, r = 40, c = {0.3, 0.9, 0.9, 1}},
+                {t = "text", p = {x = ownPos.x + 50, z = ownPos.z}, s = "DISPERSE", c = {0.3, 0.9, 0.9, 1}},
+            })
+        end
         return true
     else
         return false
@@ -10993,6 +11221,15 @@ local function ac_panic(group, ownPos, tgtPos, resume, sa, skill) -- this will m
                     np = getRandTerrainPointInCircle(ownPos, AIEN.config.repositionDistance*6, AIEN.config.repositionDistance*3, true)
                 end
                 
+                if AIEN.config.markerDebug == true and np then -- [DBG]
+                    pcall(dbgDrawShapes, dbgName(group), {
+                        {t = "line", a = ownPos, b = np, c = {1, 0.9, 0, 1}},
+                        {t = "circle", p = ownPos, r = AIEN.config.repositionDistance * 3, c = {1, 1, 1, 0.8}, nofill = true, lt = 2},
+                        {t = "circle", p = ownPos, r = AIEN.config.repositionDistance * 6, c = {1, 1, 1, 0.8}, nofill = true, lt = 2},
+                        {t = "circle", p = np, r = 50, c = {1, 0.3, 0.3, 1}},
+                        {t = "text", p = {x = np.x + 60, z = np.z}, s = "PANIC (punto casuale)", c = {1, 0.3, 0.3, 1}},
+                    })
+                end
                 moveToPoint(group, np, 50, 5)
             end 
         end
@@ -11063,6 +11300,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
                 
                 local units = group:getUnits()
                 local smoked = false
+                local dbgShapes = {} -- [DBG]
                 if units then
 
                     -- plan smoke
@@ -11082,6 +11320,7 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
 
                                 --phase 1 generate smoke
                                 for _, pPos in pairs(points) do
+                                    dbgShapes[#dbgShapes + 1] = {t = "circle", p = pPos, r = 6, c = {0.8, 0.8, 0.8, 1}} -- [DBG]
                                     local f = function()
                                         trigger.action.smoke(pPos, 2)
                                     end
@@ -11102,6 +11341,11 @@ local function ac_dropSmoke(group, ownPos, tgtPos, resume, sa, skill) -- basical
                 end
                 
                 if smoked == true then
+                    if AIEN.config.markerDebug == true then -- [DBG]
+                        dbgShapes[#dbgShapes + 1] = {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}}
+                        dbgShapes[#dbgShapes + 1] = {t = "text", p = {x = ownPos.x + 40, z = ownPos.z}, s = "DROPSMOKE", c = {0.8, 0.8, 0.8, 1}}
+                        pcall(dbgDrawShapes, dbgName(group), dbgShapes)
+                    end
                     moveToPoint(group, ownPos, 5, 14) 
                     if AIEN.config.AIEN_debugProcessDetail == true then
                         env.info((tostring(ModuleName) .. ", ac_dropSmoke group planned reaction"))
@@ -11133,6 +11377,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
     
     if group and ownPos then
         local bestPos = nil
+        local awayKind = false -- [WD] true when the destination is just a point away from the shooter
         local maxDist = AIEN.config.withrawDist
         for _, og in pairs(groundgroupsDb) do
             if og.coa == group:getCoalition() then
@@ -11146,7 +11391,8 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                             if AIEN.config.AIEN_debugProcessDetail == true then
                                 env.info((tostring(ModuleName) .. ", ac_withdraw d " .. tostring(d)))
                             end
-                            if d and d < maxDist and d > 2000 then
+                            -- [WD] a friendly group is a destination only if going there doesn't mean moving toward the shooter (angle of at least 90 degrees from the shooter direction) and it isn't nearer to the shooter than we are now
+                            if d and d < maxDist and d > 2000 and (not tgtPos or ((p.x - ownPos.x) * (tgtPos.x - ownPos.x) + (p.z - ownPos.z) * (tgtPos.z - ownPos.z) <= 0 and getDist(p, tgtPos) >= getDist(ownPos, tgtPos))) then
                                 bestPos = p
                                 maxDist = d
                                 --break -- just the first one available
@@ -11157,7 +11403,24 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
             end
         end
 
+        -- [WD] no friendly group available in the right direction: just move away from the shooter
+        if not bestPos and tgtPos then
+            local ap = getAwayPoint(ownPos, tgtPos, AIEN.config.withdrawAwayDist, true)
+            if ap then
+                bestPos = ap
+                awayKind = true
+            end
+        end
+
         if bestPos then 
+            if AIEN.config.markerDebug == true then -- [DBG]
+                pcall(dbgDrawShapes, dbgName(group), {
+                    {t = "line", a = ownPos, b = bestPos, c = {1, 0.9, 0, 1}},
+                    {t = "circle", p = bestPos, r = AIEN.config.repositionDistance * 1.5, c = {0.3, 0.6, 1, 1}, nofill = true},
+                    {t = "text", p = {x = bestPos.x + 60, z = bestPos.z}, s = awayKind and "WITHDRAW (lontano dal nemico)" or "WITHDRAW (gruppo amico)", c = {0.3, 0.6, 1, 1}},
+                    {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}},
+                })
+            end
             local funcDoAction = function()
                 if group:isExist() then
                     moveToPoint(group, bestPos, AIEN.config.repositionDistance*1.5, AIEN.config.repositionDistance*0.5, false) 
@@ -11235,6 +11498,14 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill) -- this will 
             return false
         end
 
+        if AIEN.config.markerDebug == true and ownPos then -- [DBG]
+            pcall(dbgDrawShapes, dbgName(group), {
+                {t = "line", a = ownPos, b = tgtPos, c = {1, 0.55, 0, 1}},
+                {t = "circle", p = tgtPos, r = 300, c = {1, 0.55, 0, 1}, nofill = true},
+                {t = "text", p = {x = tgtPos.x + 60, z = tgtPos.z}, s = "ATTACK (verso il nemico)", c = {1, 0.55, 0, 1}},
+                {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}},
+            })
+        end
         local funcDoAction = function()
             if group:isExist() then
                 local speed = 10
@@ -11417,6 +11688,26 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                 end
                 local dest = findNearestPoint(ownPos, p1, p2, p3, p4)
                 
+                if AIEN.config.markerDebug == true then -- [DBG]
+                    local shapes = {}
+                    local centers = {pos1, pos2, pos3, pos4}
+                    local found = {p1, p2, p3, p4}
+                    for i = 1, 4 do
+                        shapes[#shapes + 1] = {t = "circle", p = centers[i], r = AIEN.config.proxyBuildingDistance, c = {0.6, 0.6, 0.6, 0.8}, nofill = true, lt = 2}
+                        if found[i] then
+                            shapes[#shapes + 1] = {t = "circle", p = found[i], r = 120, c = {0.9, 0.7, 0.3, 1}}
+                            shapes[#shapes + 1] = {t = "text", p = {x = found[i].x + 130, z = found[i].z}, s = "EDIFICI (area " .. i .. ")", c = {0.9, 0.7, 0.3, 1}}
+                        end
+                    end
+                    if dest then
+                        shapes[#shapes + 1] = {t = "line", a = ownPos, b = dest, c = {1, 0.9, 0, 1}}
+                        shapes[#shapes + 1] = {t = "circle", p = dest, r = AIEN.config.repositionDistance, c = {0, 1, 0.2, 1}, nofill = true}
+                        shapes[#shapes + 1] = {t = "text", p = {x = dest.x + 130, z = dest.z + 60}, s = "COVERBUILDINGS (scelto)", c = {0, 1, 0.2, 1}}
+                    end
+                    shapes[#shapes + 1] = {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}}
+                    pcall(dbgDrawShapes, dbgName(group), shapes)
+                end
+
                 if dest then
                     local funcDoAction = function()
                         if group:isExist() then
@@ -11462,6 +11753,14 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                     return false
                 end                    
             else
+                if AIEN.config.markerDebug == true then -- [DBG] nothing found: show the areas that were searched
+                    local shapes = {{t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}},
+                                    {t = "text", p = {x = ownPos.x + 20, z = ownPos.z}, s = "COVERBUILDINGS: nessun gruppo di edifici libero dal nemico", c = {1, 0.3, 0.3, 1}}}
+                    for _, c in ipairs({pos1, pos2, pos3, pos4}) do
+                        shapes[#shapes + 1] = {t = "circle", p = c, r = AIEN.config.proxyBuildingDistance, c = {0.6, 0.6, 0.6, 0.8}, nofill = true, lt = 2}
+                    end
+                    pcall(dbgDrawShapes, dbgName(group), shapes)
+                end
                 if AIEN.config.AIEN_debugProcessDetail == true then
                     env.info((tostring(ModuleName) .. ", ac_coverBuildings didn't found a suitable place"))
                 end
@@ -11494,6 +11793,7 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
         local bestVal = 0
         local bestTd  = 1000 
         local AllyGroup = nil
+        local AllyPos = nil -- [DBG]
         for _, og in pairs(groundgroupsDb) do
             if og.coa == group:getCoalition() and og.n ~= group:getName() then
                 if og.group and og.group:isExist() == true then
@@ -11507,6 +11807,7 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
                                 bestTd = td/2
                                 bestVal = supportGroundClasses[og.class]
                                 AllyGroup = og.group
+                                AllyPos = p -- [DBG]
                             end
                         end
                     end
@@ -11515,6 +11816,15 @@ local function ac_groundSupport(group, ownPos, tgtPos, resume, sa, skill) -- thi
         end
 
         if AllyGroup and bestTd then 
+            if AIEN.config.markerDebug == true and AllyPos then -- [DBG]
+                pcall(dbgDrawShapes, dbgName(group), {
+                    {t = "line", a = AllyPos, b = ownPos, c = {0.3, 1, 0.3, 1}},
+                    {t = "circle", p = AllyPos, r = 40, c = {0.3, 1, 0.3, 1}},
+                    {t = "text", p = {x = AllyPos.x + 60, z = AllyPos.z}, s = "SUPPORTO: parte da qui", c = {0.3, 1, 0.3, 1}},
+                    {t = "circle", p = ownPos, r = bestTd * 0.5, c = {1, 1, 1, 1}, nofill = true},
+                    {t = "text", p = {x = ownPos.x + 60, z = ownPos.z}, s = "GROUNDSUPPORT (arrivo)", c = {1, 1, 1, 1}},
+                })
+            end
             local funcDoAction = function()
                 if group:isExist() then
                     moveToPoint(AllyGroup, ownPos, bestTd*0.5, bestTd*0.3) 
@@ -11575,6 +11885,14 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this wil
         end
 
         if bestPos and bestTd then 
+            if AIEN.config.markerDebug == true then -- [DBG]
+                pcall(dbgDrawShapes, dbgName(group), {
+                    {t = "line", a = ownPos, b = bestPos, c = {0.7, 0.4, 1, 1}},
+                    {t = "circle", p = bestPos, r = bestTd * 0.3, c = {0.7, 0.4, 1, 1}, nofill = true},
+                    {t = "text", p = {x = bestPos.x + 60, z = bestPos.z}, s = "COVERADS (difesa aerea amica)", c = {0.7, 0.4, 1, 1}},
+                    {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}},
+                })
+            end
             local funcDoAction = function()
                 if group:isExist() then
                     moveToPoint(group, bestPos, bestTd*0.3, bestTd*0.05) 
@@ -11647,6 +11965,15 @@ local function ac_fireMissionOnShooter(group, ownPos, tgtPos, resume, sa, skill)
                                 og.taskTime = timer.getTime()
                                 og.firePoint = tgtPos
                                 groupfireAtPoint({og.group, tgtPos, 20, "Immediate suppression"})
+                                if AIEN.config.markerDebug == true then -- [DBG]
+                                    pcall(dbgDrawShapes, dbgName(group), {
+                                        {t = "line", a = og.sa.pos, b = tgtPos, c = {1, 0.3, 0.3, 1}, lt = 2},
+                                        {t = "circle", p = og.sa.pos, r = 40, c = {0.3, 1, 0.3, 1}},
+                                        {t = "text", p = {x = og.sa.pos.x + 50, z = og.sa.pos.z}, s = "ARTIGLIERIA: " .. tostring(og.n), c = {0.3, 1, 0.3, 1}},
+                                        {t = "circle", p = tgtPos, r = 60, c = {1, 0.3, 0.3, 1}},
+                                        {t = "text", p = {x = tgtPos.x + 70, z = tgtPos.z}, s = "FIREMISSION (bersaglio)", c = {1, 0.3, 0.3, 1}},
+                                    })
+                                end
                                 if AIEN.config.AIEN_debugProcessDetail == true then
                                     env.info((tostring(ModuleName) .. ", ac_fireMissionOnShooter return true, planning the fire mission"))
                                 end
@@ -11669,6 +11996,1106 @@ local function ac_fireMissionOnShooter(group, ownPos, tgtPos, resume, sa, skill)
         return false
     end
 end
+
+-- [CT-BEGIN] ac_coverTerrain, added on branch claude/aien-work. To remove it: delete this block, the [11] entry in reactionsDb and the two "[CT]" lines in event_hit (or revert the commit). Search for "[CT" to find all of them.
+local function ctDrawMarks(gName, info)
+    ctClearMarks(gName)
+    local ids = {}
+    ctMarks[gName] = ids
+    local function nid()
+        ctMarkId = ctMarkId + 1
+        ids[#ids + 1] = ctMarkId
+        return ctMarkId
+    end
+    local function circle(x, z, radius, line, fill, lineType)
+        pcall(trigger.action.circleToAll, -1, nid(), {x = x, y = 0, z = z}, radius, line, fill, lineType or 1, true)
+    end
+    local function text(x, z, txt, color, size)
+        pcall(trigger.action.textToAll, -1, nid(), {x = x, y = 0, z = z}, color, {0, 0, 0, 0.35}, size or 12, true, txt)
+    end
+    local colors = {surface = {0.5, 0.5, 0.5, 1}, closer = {1, 0.55, 0, 1}, slope = {1, 0.9, 0, 1}, visible = {1, 0, 0, 1}, hidden = {0, 0.85, 0.2, 1}}
+    local labels = {surface = "TERRENO", closer = "PIU' VICINO", slope = "PENDENZA", visible = "VISIBILE", hidden = "NASCOSTO"}
+    local o, s = info.own, info.shooter
+    pcall(trigger.action.lineToAll, -1, nid(), {x = s.x, y = 0, z = s.z}, {x = o.x, y = 0, z = o.z}, {1, 0, 0, 0.8}, 2, true)
+    circle(o.x, o.z, info.tune.ringMin, {1, 1, 1, 0.8}, {0, 0, 0, 0}, 2)
+    circle(o.x, o.z, info.tune.ringMax, {1, 1, 1, 0.8}, {0, 0, 0, 0}, 2)
+    circle(o.x, o.z, 12, {1, 1, 1, 1}, {1, 1, 1, 0.5}, 1)
+    text(o.x + 15, o.z, gName, {1, 1, 1, 1}, 14)
+    circle(s.x, s.z, 25, {1, 0, 0, 1}, {1, 0, 0, 0.5}, 1)
+    text(s.x + 30, s.z, "NEMICO", {1, 0.3, 0.3, 1}, 14)
+    for i, c in ipairs(info.cands) do
+        local col = colors[c.why] or colors.surface
+        circle(c.x, c.z, 8, col, {col[1], col[2], col[3], 0.6}, 1)
+        local txt = i .. " " .. (labels[c.why] or c.why)
+        if c.why == "slope" and c.slope then
+            txt = txt .. " " .. math.floor(c.slope) .. "gr"
+        elseif c.why == "surface" and c.st then
+            txt = txt .. " tipo " .. tostring(c.st)
+        end
+        text(c.x + 10, c.z, txt, col, 10)
+    end
+    if info.chosen then
+        circle(info.chosen.x, info.chosen.z, 20, {0, 1, 0, 1}, {0, 1, 0, 0.3}, 1)
+        text(info.chosen.x + 25, info.chosen.z, gName .. ": SCELTO", {0, 1, 0, 1}, 16)
+    end
+    dbgExpire(gName, ids)
+end
+
+local function ac_coverTerrain(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group move to a nearby point that the shooter can't see, because of the terrain relief
+    -- group is the group subject of the action
+    -- ownPos is the position of the unit that has been hit, tgtPos is the position of the shooter
+    -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
+    -- sa is the SA table passed from the group DB (not used here)
+
+    -- tuning values
+    local ringMin       = 100   -- m, minimum distance of the candidate points from the group
+    local ringMax       = 1500  -- m, maximum distance of the candidate points from the group
+    local candidates    = 32    -- number of candidate points that are evaluated
+    local eyeOwn        = 2.5   -- m, height above ground used for the group side of the line of sight
+    local eyeShooter    = 3     -- m, height above ground used for the shooter side of the line of sight
+    local maxSlope      = 15    -- degrees, steeper candidate points are discarded
+    local noCloser      = 20    -- m, a candidate point can't be closer to the shooter than the group is now, minus this value
+    local destRadius    = 15    -- m, randomization of the final destination (kept small, the exact point matters)
+
+    -- optional overrides, used only by test scripts: AIEN.ctTune = {ringMin=, ringMax=, candidates=, maxSlope=, noCloser=}
+    if type(AIEN.ctTune) == "table" then
+        ringMin    = tonumber(AIEN.ctTune.ringMin) or ringMin
+        ringMax    = tonumber(AIEN.ctTune.ringMax) or ringMax
+        candidates = tonumber(AIEN.ctTune.candidates) or candidates
+        maxSlope   = tonumber(AIEN.ctTune.maxSlope) or maxSlope
+        noCloser   = tonumber(AIEN.ctTune.noCloser) or noCloser
+    end
+    -- optional test hook: AIEN.ctDebug(info) receives every candidate point with the reason it was kept or discarded. AIEN.ctDryRun = true: analyse only, nobody moves
+    local dbgRecords = {}
+    local function dbgReport(result, chosen)
+        if AIEN.config.markerDebug == true then
+            local okn, gName = pcall(function() return group:getName() end)
+            pcall(ctDrawMarks, okn and gName or "group", {own = ownPos, shooter = tgtPos, cands = dbgRecords, chosen = chosen,
+                  tune = {ringMin = ringMin, ringMax = ringMax, candidates = candidates, maxSlope = maxSlope, noCloser = noCloser}})
+        end
+        if type(AIEN.ctDebug) == "function" then
+            pcall(AIEN.ctDebug, {own = ownPos, shooter = tgtPos, cands = dbgRecords, chosen = chosen, result = result,
+                                 tune = {ringMin = ringMin, ringMax = ringMax, candidates = candidates, maxSlope = maxSlope, noCloser = noCloser}})
+        end
+    end
+
+    if AIEN.config.AIEN_debugProcessDetail then
+        env.info((tostring(ModuleName) .. ", ac_coverTerrain launched"))
+    end
+
+    if group and group:isExist() and ownPos and ownPos.x and ownPos.z and tgtPos and tgtPos.x and tgtPos.z then
+
+        -- max slope around a point, sampled in the 4 directions. land.getHeight wants a vec2 (x, y where y is the world z)
+        local function slopeAt(x, z, d)
+            local h0 = land.getHeight({x = x, y = z})
+            local m = 0
+            for _, o in ipairs({{d, 0}, {-d, 0}, {0, d}, {0, -d}}) do
+                local s = math.abs(math.deg(math.atan((land.getHeight({x = x + o[1], y = z + o[2]}) - h0) / d)))
+                if s > m then
+                    m = s
+                end
+            end
+            return m
+        end
+
+        local shooterEye = {x = tgtPos.x, y = land.getHeight({x = tgtPos.x, y = tgtPos.z}) + eyeShooter, z = tgtPos.z}
+        local dOwn = getDist(ownPos, tgtPos)
+        local best = nil
+        local bestR = nil
+        local apiFailed = false
+
+        for i = 1, candidates do
+            local theta = 2 * math.pi * math.random()
+            local r = ringMin + (ringMax - ringMin) * math.random()
+            local cx = ownPos.x + math.cos(theta) * r
+            local cz = ownPos.z + math.sin(theta) * r
+
+            local rec = {x = cx, z = cz, r = r, why = "surface"} -- [CT] why: surface, closer, slope, visible, hidden
+            dbgRecords[#dbgRecords + 1] = rec
+            local st = land.getSurfaceType({x = cx, y = cz})
+            rec.st = st
+            if st == 1 or st == 4 then -- land or road, same filter used elsewhere in this script
+                local cy = land.getHeight({x = cx, y = cz})
+                local cand = {x = cx, y = cy, z = cz}
+                rec.y = cy
+
+                -- don't get closer to the shooter, and avoid steep terrain
+                if getDist(cand, tgtPos) < dOwn - noCloser then
+                    rec.why = "closer"
+                else
+                    local sl = slopeAt(cx, cz, 5)
+                    rec.slope = sl
+                    if sl > maxSlope then
+                        rec.why = "slope"
+                    else
+                        local ok, visible = pcall(land.isVisible, shooterEye, {x = cx, y = cy + eyeOwn, z = cz})
+                        if not ok then
+                            apiFailed = true
+                            break
+                        end
+                        if visible == false then
+                            rec.why = "hidden"
+                        else
+                            rec.why = "visible"
+                        end
+                        -- keep the nearest point that the shooter can't see
+                        if visible == false and (not bestR or r < bestR) then
+                            best = cand
+                            bestR = r
+                        end
+                    end
+                end
+            end
+        end
+
+        if apiFailed then
+            dbgReport("apiFailed", nil)
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_coverTerrain return false, land.isVisible raised an error"))
+            end
+            return false
+        end
+
+        dbgReport(best and "found" or "none", best)
+
+        if best and AIEN.ctDryRun == true then
+            return true -- analysis only, no movement
+        end
+
+        if best then
+            local dest = best
+            local funcDoAction = function()
+                if group:isExist() then
+                    moveToPoint(group, dest, destRadius, 1)
+                end
+            end
+
+            local delay = getReactionTime(skill)
+            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)
+
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_coverTerrain group planned reaction, point at " .. tostring(math.floor(bestR)) .. " m"))
+            end
+
+            if resume then
+                -- check if there's a route to be followed once action end
+                local destination = nil
+                local points = getMEroute(group)
+                if points and #points > 1 then
+                    local data = points[#points]
+                    if data and type(data) == "table" then
+                        destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
+                    end
+                end
+                if not destination then
+                    destination = ownPos
+                end
+                local funcresumeRoute = function()
+                    if group:isExist() then
+                        if AIEN.config.AIEN_debugProcessDetail == true then
+                            env.info((tostring(ModuleName) .. ", ac_coverTerrain group planning coming back to original destination"))
+                        end
+                        moveToPoint(group, destination, 200, 10)
+                    end
+                end
+                timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(420, 900))
+            end
+
+            return true
+        else
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_coverTerrain return false, no hidden point found"))
+            end
+            return false
+        end
+    else
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", ac_coverTerrain return false due to missing variable"))
+        end
+        return false
+    end
+end
+-- [CT-END]
+
+-- [ES-BEGIN] ac_evadeSoft, added on branch claude/aien-work. Unarmed vehicles (class LOGI) drive away from the shooter, preferably along a road. To remove it: delete this block, the [13] entry in reactionsDb and the "[ES]" lines in event_hit. Search for "[ES" to find all of them.
+local function ac_evadeSoft(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to run away from the shooter, on a road if there is one close
+    -- group is the group subject of the action
+    -- ownPos is the position of the unit that has been hit, tgtPos is the position of the shooter
+    -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
+    -- sa is the SA table passed from the group DB (not used here)
+
+    local fleeDist    = AIEN.config.rndFleeDistance * 0.75 -- m, wanted distance from the current position
+
+    if AIEN.config.AIEN_debugProcessDetail then
+        env.info((tostring(ModuleName) .. ", ac_evadeSoft launched"))
+    end
+
+    if group and group:isExist() and ownPos and ownPos.x and ownPos.z and tgtPos and tgtPos.x and tgtPos.z then
+        local dest, onRoad = getAwayPoint(ownPos, tgtPos, fleeDist, true)
+
+        if dest then
+            local funcDoAction = function()
+                if group:isExist() then
+                    moveToPoint(group, dest, 60, 1, onRoad)
+                end
+            end
+            local delay = getReactionTime(skill)
+            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)
+
+            if AIEN.config.markerDebug == true then
+                local okn, gName = pcall(function() return group:getName() end)
+                local col = onRoad and {0, 1, 0, 1} or {1, 1, 1, 1}
+                pcall(dbgDrawShapes, okn and gName or "group", {
+                    {t = "line", a = ownPos, b = dest, c = {1, 0.9, 0, 1}},
+                    {t = "line", a = tgtPos, b = ownPos, c = {1, 0, 0, 0.8}, lt = 2},
+                    {t = "circle", p = dest, r = 40, c = col},
+                    {t = "text", p = {x = dest.x + 45, z = dest.z}, s = onRoad and "FUGA (strada)" or "FUGA (fuori strada)", c = col},
+                    {t = "circle", p = tgtPos, r = 25, c = {1, 0, 0, 1}},
+                })
+            end
+
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_evadeSoft group planned reaction, on road " .. tostring(onRoad)))
+            end
+
+            if resume then
+                local destination = nil
+                local points = getMEroute(group)
+                if points and #points > 1 then
+                    local data = points[#points]
+                    if data and type(data) == "table" then
+                        destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
+                    end
+                end
+                if not destination then
+                    destination = ownPos
+                end
+                local funcresumeRoute = function()
+                    if group:isExist() then
+                        moveToPoint(group, destination, 200, 10)
+                    end
+                end
+                timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(600, 900))
+            end
+
+            return true
+        else
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_evadeSoft return false, no valid point found"))
+            end
+            return false
+        end
+    else
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", ac_evadeSoft return false due to missing variable"))
+        end
+        return false
+    end
+end
+-- [ES-END]
+
+-- [RT-BEGIN] ac_retreat, added on branch claude/aien-work. The group pulls back (to its mission starting point, or away from the shooter) when low on ammo or with heavy losses. To remove it: delete this block, the [12] entry in reactionsDb and the "[RT]" lines in event_hit. Search for "[RT" to find all of them.
+local function ac_retreat(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to fall back to the rear, whatever the reason (the condition low ammo / losses is checked in event_hit)
+    -- group is the group subject of the action
+    -- ownPos is the position of the unit that has been hit, tgtPos is the position of the shooter
+    -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no (this action uses false: the group stays in the rear)
+    -- sa is the SA table passed from the group DB (not used here)
+
+    local minStartDist = 1000 -- m, the starting point of the ME route is used only if it is farther than this from the group
+    local fleeDist     = AIEN.config.rndFleeDistance * 1.2 -- m, distance used when there is no good starting point
+
+    if AIEN.config.AIEN_debugProcessDetail then
+        env.info((tostring(ModuleName) .. ", ac_retreat launched"))
+    end
+
+    if group and group:isExist() and ownPos and ownPos.x and ownPos.z and tgtPos and tgtPos.x and tgtPos.z then
+        local dest = nil
+        local kind = "away"
+
+        -- first choice: where the group started, if it is far enough and not nearer to the shooter than the group is now
+        local points = getMEroute(group)
+        if points and points[1] and type(points[1]) == "table" and points[1].x and points[1].y then
+            local sp = {x = points[1].x, y = land.getHeight({x = points[1].x, y = points[1].y}), z = points[1].y}
+            if getDist(sp, ownPos) > minStartDist and getDist(sp, tgtPos) >= getDist(ownPos, tgtPos) then
+                dest = sp
+                kind = "start"
+            end
+        end
+        -- second choice: away from the shooter
+        if not dest then
+            dest = getAwayPoint(ownPos, tgtPos, fleeDist, true)
+        end
+
+        if dest then
+            local funcDoAction = function()
+                if group:isExist() then
+                    moveToPoint(group, dest, AIEN.config.repositionDistance * 0.5, 1, false)
+                end
+            end
+            local delay = getReactionTime(skill)
+            timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)
+
+            if AIEN.config.markerDebug == true then
+                local okn, gName = pcall(function() return group:getName() end)
+                local col = (kind == "start") and {0, 1, 1, 1} or {1, 1, 1, 1}
+                pcall(dbgDrawShapes, okn and gName or "group", {
+                    {t = "line", a = ownPos, b = dest, c = {1, 0.9, 0, 1}},
+                    {t = "line", a = tgtPos, b = ownPos, c = {1, 0, 0, 0.8}, lt = 2},
+                    {t = "circle", p = dest, r = 40, c = col},
+                    {t = "text", p = {x = dest.x + 45, z = dest.z}, s = (kind == "start") and "RITIRATA (punto di partenza)" or "RITIRATA (lontano dal nemico)", c = col},
+                    {t = "circle", p = tgtPos, r = 25, c = {1, 0, 0, 1}},
+                })
+            end
+
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_retreat group planned reaction, destination: " .. kind))
+            end
+
+            if resume then
+                -- not used by default (reactionsDb has resume = false for this action), kept for consistency with the other reactions
+                local funcresumeRoute = function()
+                    if group:isExist() then
+                        moveToPoint(group, ownPos, 200, 10)
+                    end
+                end
+                timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(900, 1200))
+            end
+
+            return true
+        else
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_retreat return false, no valid point found"))
+            end
+            return false
+        end
+    else
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", ac_retreat return false due to missing variable"))
+        end
+        return false
+    end
+end
+-- [RT-END]
+
+-- [FL-BEGIN] ac_flank, added on branch claude/aien-work. Instead of driving straight at the shooter (ac_attack), the group first moves sideways, 60-90 degrees off the line to the shooter, then engages. To remove it: delete this block, the [14] entry in reactionsDb and the "[FL]" line in event_hit. Search for "[FL" to find all of them.
+local function ac_flank(group, ownPos, tgtPos, resume, sa, skill) -- this will make the group to move to a side point and then run toward the shooting enemy and open fire
+    -- group is the group subject of the action
+    -- ownPos is the position of the unit that has been hit, tgtPos is the position of the shooter
+    -- resume is a boolean. If true, after some time the group will resume it's previous condition, else no.
+    -- sa is the SA table passed from the group DB (not used here)
+
+    local angMin      = 60    -- degrees, minimum angle between the line to the shooter and the side move
+    local angMax      = 90    -- degrees, maximum angle
+    local legMin      = 400   -- m, minimum length of the side move
+    local legMax      = 1500  -- m, maximum length of the side move
+    local minDist     = 500   -- m, closer shooters are not flanked, the group is already in the fight
+    local arriveDist  = 150   -- m, the side point counts as reached within this distance
+    local pollEvery   = 10    -- s, how often the arrival is checked
+    local stageMax    = 420   -- s, after this time the second stage starts anyway
+
+    if AIEN.config.AIEN_debugProcessDetail then
+        env.info((tostring(ModuleName) .. ", ac_flank launched"))
+    end
+
+    if group and group:isExist() and ownPos and ownPos.x and ownPos.z and tgtPos and tgtPos.x and tgtPos.z then
+
+        local dist = getDist(ownPos, tgtPos)
+        if dist < minDist then
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_flank return false, shooter too close to flank it"))
+            end
+            return false
+        end
+
+        -- same safety check of ac_attack
+        local enemyForce = getEnemyStrInrange(group:getCoalition(), tgtPos, 8000)
+        if enemyForce and enemyForce > 20 then
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_flank enemy seems too strong for 1 group, abort action"))
+            end
+            return false
+        end
+
+        -- side point: from the group, along the direction to the shooter rotated by 60-90 degrees, on a random side. The other side is tried if the first is not valid land.
+        local dx = (tgtPos.x - ownPos.x) / dist
+        local dz = (tgtPos.z - ownPos.z) / dist
+        local leg = math.min(legMax, math.max(legMin, dist * 0.6))
+        local ang = math.rad(angMin + (angMax - angMin) * math.random())
+        local side = 1
+        if math.random() < 0.5 then
+            side = -1
+        end
+        local fp = nil
+        for _ = 1, 2 do
+            local ca, sa2 = math.cos(ang * side), math.sin(ang * side)
+            local rx = dx * ca - dz * sa2
+            local rz = dx * sa2 + dz * ca
+            local x = ownPos.x + rx * leg
+            local z = ownPos.z + rz * leg
+            local st = land.getSurfaceType({x = x, y = z})
+            if st == 1 or st == 4 then
+                fp = {x = x, y = land.getHeight({x = x, y = z}), z = z}
+                break
+            end
+            side = -side
+        end
+
+        if not fp then
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", ac_flank return false, no valid side point on either side"))
+            end
+            return false
+        end
+
+        -- stage 2: attack, same movement of ac_attack
+        local function stage2()
+            if group:isExist() then
+                local speed = 10
+                if AIEN.config.dismount == true then
+                    local deployed = groupDeployTroop(group, false, tgtPos)
+                    if deployed == true then
+                        speed = 4
+                    end
+                end
+                moveToPoint(group, tgtPos, 300, 500, false, "cone", nil, nil, nil, speed)
+                groupGoShoot(group)
+                if AIEN.config.AIEN_debugProcessDetail == true then
+                    env.info((tostring(ModuleName) .. ", ac_flank stage 2, attacking"))
+                end
+            end
+        end
+
+        -- stage 1: move to the side point, then wait for the arrival (or the time limit) and go to stage 2
+        local t0 = timer.getTime()
+        local function poll(_, time)
+            if not group:isExist() then
+                return nil
+            end
+            local u = group:getUnit(1)
+            local arrived = false
+            if u and u:isExist() then
+                local p = u:getPoint()
+                arrived = getDist(p, fp) < arriveDist
+            end
+            if arrived or (timer.getTime() - t0) > stageMax then
+                stage2()
+                return nil
+            end
+            return time + pollEvery
+        end
+        local funcDoAction = function()
+            if group:isExist() then
+                moveToPoint(group, fp, 60, 1, false)
+                t0 = timer.getTime()
+                timer.scheduleFunction(poll, nil, timer.getTime() + pollEvery)
+            end
+        end
+        local delay = getReactionTime(skill)
+        timer.scheduleFunction(funcDoAction, nil, timer.getTime() + delay)
+        groupGoShoot(group)
+
+        if AIEN.config.markerDebug == true then
+            local okn, gName = pcall(function() return group:getName() end)
+            pcall(dbgDrawShapes, okn and gName or "group", {
+                {t = "line", a = ownPos, b = fp, c = {1, 0.9, 0, 1}},
+                {t = "line", a = fp, b = tgtPos, c = {1, 0.55, 0, 1}, lt = 2},
+                {t = "circle", p = fp, r = 40, c = {1, 0.9, 0, 1}},
+                {t = "text", p = {x = fp.x + 45, z = fp.z}, s = "AGGIRAMENTO (punto laterale)", c = {1, 0.9, 0, 1}},
+                {t = "circle", p = tgtPos, r = 25, c = {1, 0, 0, 1}},
+            })
+        end
+
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", ac_flank group planned reaction, side point at " .. tostring(math.floor(getDist(ownPos, fp))) .. " m"))
+        end
+
+        if resume then
+            local destination = nil
+            local points = getMEroute(group)
+            if points and #points > 1 then
+                local data = points[#points]
+                if data and type(data) == "table" then
+                    destination = { x = data.x, y = land.getHeight({x = data.x, y = data.y}), z = data.y}
+                end
+            end
+            if not destination then
+                destination = ownPos
+            end
+            local funcresumeRoute = function()
+                if group:isExist() then
+                    moveToPoint(group, destination, 200, 10, false)
+                end
+            end
+            timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(1200, 1500)) -- longer than ac_attack (900-1200): the flank takes more time
+        end
+
+        return true
+    else
+        if AIEN.config.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", ac_flank return false due to missing variable"))
+        end
+        return false
+    end
+end
+-- [FL-END]
+
+-- [AS-BEGIN] air support, added on branch claude/aien-airsupport. Not a reaction: event_hit stores a request in airSupportDb, update_AIRSUPPORT (phase F of the main loop) serves it with airSupportSpawn. A group under attack by an armored ground shooter calls for two attack helicopters, that take off from the nearest airbase of the coalition
+-- (airdrome or FARP on the ground, not ships; between airSupportMinRange and airSupportMaxRange from the group) that has them in its warehouse, then hunt armored vehicles around the shooter and come back to land.
+-- The group task is "Ground Attack" (needed to allow the engage tasks, "Nothing" makes them ignored); the helicopters get "search and engage in zone" (EngageTargetsInZone) from a task point before the entry point, and at the hunting area an AttackGroup on the enemy group that fired, then an orbit.
+-- Loadout, first found: AIEN.config.airSupportPayloads[type], a helicopter of the same type placed in the mission, the asPayloads table below (light anti-armor presets of the Mission Editor), cannon only.
+-- It is OFF by default (AIEN.config.airsupport = false): it creates new groups in the mission. To remove it: delete this block, update_AIRSUPPORT, the phase F lines in changePhase/performPhaseCycle, the "[AS]" block in event_hit, AIEN_testAirSupport and the airsupport/airSupport* lines in the config area. Search for "[AS" to find all of them.
+local airSupportSpawn
+do
+    -- countries that fly eastern helicopters (Mi-xx, Ka-xx); every other country gets western ones (AH-xx, OH-xx, SA342...). Helicopters of the other family are never picked.
+    local asEast = {}
+    for _, n in ipairs({"RUSSIA", "UKRAINE", "BELARUS", "ABKHAZIA", "SOUTH_OSETIA", "GEORGIA", "KAZAKHSTAN", "CHINA", "SYRIA", "IRAN", "IRAQ", "NORTH_KOREA", "INSURGENTS", "CUBA", "SERBIA", "BULGARIA", "CZECH_REPUBLIC", "HUNGARY", "SLOVAKIA", "POLAND"}) do
+        if country and country.id and country.id[n] then
+            asEast[country.id[n]] = true
+        end
+    end
+    -- preference between the helicopters available in the warehouse (higher = preferred), unknown types get 3
+    local asRank = {["Mi-28N"] = 10, ["AH-64D_BLK_II"] = 10, ["Ka-50_3"] = 9, ["Ka-50"] = 8, ["AH-64A"] = 8, ["Mi-24P"] = 7, ["AH-1W"] = 7, ["Mi-24V"] = 6, ["SA342M"] = 5, ["OH-58D"] = 4}
+    -- used when the warehouse is not checked or is unlimited for aircraft: the helicopter types to try (types not installed in DCS are skipped)
+    local asFallback = {east = {"Mi-28N", "Ka-50_3", "Ka-50", "Mi-24P", "Mi-24V"}, west = {"AH-64D_BLK_II", "AH-64D", "AH-1W", "AH-64A", "SA342M"}}
+
+    -- light anti-armor loadouts, generated from the Mission Editor presets (db_planes.lua dump of DCS). Pylon CLSIDs are the real ones of the preset; some presets are reduced to fewer pylons.
+    -- AH-64 and Mi-28N: max 8 ATGM. gun = 100 (%), fuel/flare/chaff/ammo_type from the standard loadout of the type.
+    local asPayloads = {
+        ["Mi-28N"] = { -- 8x9M120 on pylon 1 + 20xS-8 pod on pylon 4 to balance it (from the presets "16x9M120, 40xS-8" and "80xS-8")
+            pylons = {
+                [1] = {CLSID = "{CHAP_8x9M120_Ataka_V}"}, -- weapons.missiles.Ataka_9M120
+                [4] = {CLSID = "{6A4B9E69-64FE-439a-9163-3A87FB6A4D81}"}, -- weapons.nurs.C_8
+            },
+            fuel = 1500, flare = 128, chaff = 64, gun = 100, ammo_type = 3,
+        },
+        ["AH-64D_BLK_II"] = { -- 2 * M261: M151 (6PD), 2 * Hellfire station: 4*AGM-114K (reduced: pylons 2,3,5,6)
+            pylons = {
+                [2] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+                [3] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+                [5] = {CLSID = "{IAFS_ComboPak_100}"}, -- weapons.droptanks.{IAFS_ComboPak_100}
+                [6] = {CLSID = "{AN_APG_78}"}, -- weapons.containers.ah-64d_radar
+            },
+            fuel = 1140, flare = 60, chaff = 30, gun = 100, ammo_type = 1,
+        },
+        ["AH-64D"] = { -- 8xAGM-114
+            pylons = {
+                [1] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+                [4] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+            },
+            fuel = 1157, flare = 30, chaff = 30, gun = 100,
+        },
+        ["AH-64A"] = { -- 8xAGM-114
+            pylons = {
+                [1] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+                [4] = {CLSID = "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}"}, -- weapons.missiles.AGM_114K
+            },
+            fuel = 1157, flare = 30, chaff = 30, gun = 100,
+        },
+        ["Ka-50_3"] = { -- 12x9A4172, 40xS-8KOM, 4xIgla (reduced: pylons 1,4)
+            pylons = {
+                [1] = {CLSID = "{A6FD14D3-6D30-4C85-88A7-8D17BEE120E2}"}, -- weapons.missiles.Vikhr_M
+                [4] = {CLSID = "{A6FD14D3-6D30-4C85-88A7-8D17BEE120E2}"}, -- weapons.missiles.Vikhr_M
+            },
+            fuel = 1450, flare = 128, chaff = 0, gun = 100,
+        },
+        ["Ka-50"] = { -- 12x9A4172
+            pylons = {
+                [1] = {CLSID = "{A6FD14D3-6D30-4C85-88A7-8D17BEE120E2}"}, -- weapons.missiles.Vikhr_M
+                [4] = {CLSID = "{A6FD14D3-6D30-4C85-88A7-8D17BEE120E2}"}, -- weapons.missiles.Vikhr_M
+            },
+            fuel = 1450, flare = 128, chaff = 0, gun = 100,
+        },
+        ["Mi-24P"] = { -- 2xB8V20 ( S-8KOM)+4xATGM 9M114
+            pylons = {
+                [1] = {CLSID = "{B919B0F4-7C25-455E-9A02-CEA51DB895E3}"}, -- weapons.missiles.AT_6
+                [3] = {CLSID = "{6A4B9E69-64FE-439a-9163-3A87FB6A4D81}"}, -- weapons.nurs.C_8
+                [4] = {CLSID = "{6A4B9E69-64FE-439a-9163-3A87FB6A4D81}"}, -- weapons.nurs.C_8
+                [6] = {CLSID = "{B919B0F4-7C25-455E-9A02-CEA51DB895E3}"}, -- weapons.missiles.AT_6
+            },
+            fuel = 1701, flare = 192, chaff = 0, gun = 100, ammo_type = 1,
+        },
+        ["Mi-24V"] = { -- 4x9M114
+            pylons = {
+                [1] = {CLSID = "{B919B0F4-7C25-455E-9A02-CEA51DB895E3}"}, -- weapons.missiles.AT_6
+                [6] = {CLSID = "{B919B0F4-7C25-455E-9A02-CEA51DB895E3}"}, -- weapons.missiles.AT_6
+            },
+            fuel = 1704, flare = 192, chaff = 0, gun = 100,
+        },
+        ["AH-1W"] = { -- 8xBGM-71
+            pylons = {
+                [1] = {CLSID = "{3EA17AB0-A805-4D9E-8732-4CE00CB00F17}"}, -- weapons.missiles.TOW
+                [4] = {CLSID = "{3EA17AB0-A805-4D9E-8732-4CE00CB00F17}"}, -- weapons.missiles.TOW
+            },
+            fuel = 1250, flare = 30, chaff = 30, gun = 100,
+        },
+        ["SA342M"] = { -- 2x HOT3, IR Deflector, Sand Filter
+            pylons = {
+                [1] = {CLSID = "{HOT3_R1_M}"}, -- weapons.missiles.HOT3_MBDA
+                [2] = {CLSID = "{HOT3_L1_M}"}, -- weapons.missiles.HOT3_MBDA
+                [3] = {CLSID = "FAS}"}, -- nil
+                [4] = {CLSID = "{IR_Deflector}"}, -- weapons.containers.IRDeflector
+            },
+            fuel = 416.33, flare = 32, chaff = 0, gun = 100,
+        },
+        ["OH58D"] = { -- 2x Hellfire, Gun
+            pylons = {
+                [1] = {CLSID = "OH58D_M3P_L500"}, -- weapons.containers.{CHAP_HMP400LC}
+                [5] = {CLSID = "OH58D_AGM_114_R"}, -- weapons.missiles.AGM_114K
+            },
+            fuel = 333.69, flare = 30, chaff = 0, gun = 100,
+        },
+        ["OH-58D"] = { -- 4xAGM-114
+            pylons = {
+                [1] = {CLSID = "AGM114x2_OH_58"}, -- weapons.missiles.AGM_114K
+                [2] = {CLSID = "AGM114x2_OH_58"}, -- weapons.missiles.AGM_114K
+            },
+            fuel = 454, flare = 30, chaff = 30, gun = 100,
+        },
+    }
+
+
+    local function family(typeName)
+        if string.match(typeName, "^Mi%-") or string.match(typeName, "^Ka%-") then
+            return "east"
+        end
+        return "west"
+    end
+
+    -- attack helicopter types in a warehouse inventory, with at least 2 available, only of the family of the country, best first
+    local function isAttackHeli(tn) -- true if DCS knows the type as an attack helicopter. If the check itself is not possible, the type is accepted
+        if type(Unit.getDescByName) ~= "function" then
+            return true
+        end
+        local okd, desc = pcall(Unit.getDescByName, tn)
+        return okd and type(desc) == "table" and type(desc.attributes) == "table" and desc.attributes["Attack helicopters"] and true or false
+    end
+
+    local function heliTypes(inv, countryId, unlimited)
+        local fam = asEast[countryId] and "east" or "west"
+        local out = {}
+        if AIEN.config.airSupportNeedWarehouse == false or unlimited == true then
+            for _, tn in ipairs(asFallback[fam]) do
+                if isAttackHeli(tn) then
+                    out[#out + 1] = {t = tn, n = 1000000, r = asRank[tn] or 3}
+                end
+            end
+        elseif inv and type(inv.aircraft) == "table" then
+            for tn, cnt in pairs(inv.aircraft) do
+                if type(tn) == "string" and type(cnt) == "number" and cnt >= 2 and family(tn) == fam and isAttackHeli(tn) then
+                    out[#out + 1] = {t = tn, n = cnt, r = asRank[tn] or 3}
+                end
+            end
+        end
+        table.sort(out, function(a, b) return a.r > b.r end)
+        return out
+    end
+
+    -- unlimitedAircrafts flag of a base in the mission "warehouses" file: true, false, or nil when it can't be read
+    local function whUnlimited(e)
+        local ok, r = pcall(function()
+            local W = env.warehouses
+            if type(W) ~= "table" then
+                return nil
+            end
+            local t = e.helipad and W.warehouses or W.airports
+            local rec = type(t) == "table" and t[e.ab:getID()]
+            if type(rec) == "table" then
+                return rec.unlimitedAircrafts
+            end
+            return nil
+        end)
+        if ok then
+            return r
+        end
+        return nil
+    end
+
+    -- weapons loadout: DCS needs it in the group table, so it is copied from a helicopter of the same type that is already in the mission file (same coalition first)
+    local function findPayload(typeName, coaName)
+        local other = nil
+        if env.mission and env.mission.coalition then
+            for coa_name, coa_data in pairs(env.mission.coalition) do
+                if type(coa_data) == "table" and type(coa_data.country) == "table" then
+                    for _, cd in pairs(coa_data.country) do
+                        if type(cd) == "table" and type(cd.helicopter) == "table" and type(cd.helicopter.group) == "table" then
+                            for _, gd in pairs(cd.helicopter.group) do
+                                for _, ud in pairs(gd.units or {}) do
+                                    if ud.type == typeName and type(ud.payload) == "table" and type(ud.payload.pylons) == "table" and next(ud.payload.pylons) then
+                                        if coa_name == coaName then
+                                            return ud.payload
+                                        end
+                                        other = other or ud.payload
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return other
+    end
+
+    airSupportSpawn = function(group, ownPos, tgtPos, tgtGroupId) -- this will call for 2 attack helicopters from the nearest suitable airbase. Returns true if they are spawned; the reason is in AIEN.airSupportLastReason. tgtGroupId (optional): id of the enemy group that fired, attacked directly
+        -- group is the group subject of the action
+        -- ownPos is the position of the unit that has been hit, tgtPos is the position of the shooter (the helicopters hunt armored vehicles around it)
+        local cfg = AIEN.config
+        AIEN.airSupportState = AIEN.airSupportState or {last = {}, active = {}, counter = 0}
+        local st = AIEN.airSupportState
+        local force = (AIEN.airSupportTestForce == true) -- test only: ignores cooldown and maximum active missions
+
+        local function fail(reason)
+            AIEN.airSupportLastReason = reason
+            if cfg.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", airSupportSpawn return false: " .. tostring(reason)))
+            end
+            return false
+        end
+
+        if not (group and group:isExist() and ownPos and ownPos.x and ownPos.z and tgtPos and tgtPos.x and tgtPos.z) then
+            return fail("missing variables")
+        end
+
+        local coa = group:getCoalition()
+        local coaName = (coa == coalition.side.RED) and "red" or "blue"
+        local now = timer.getTime()
+        -- radius of the hunting area around the shooter: a new random value every time
+        local zoneRadius = math.floor(cfg.airSupportZoneRadiusMin + math.random() * (cfg.airSupportZoneRadiusMax - cfg.airSupportZoneRadiusMin))
+
+        -- forget the finished missions
+        local alive = {}
+        for _, gn in ipairs(st.active[coa] or {}) do
+            local g = Group.getByName(gn)
+            if g and g:isExist() then
+                alive[#alive + 1] = gn
+            end
+        end
+        st.active[coa] = alive
+        if not force then
+            if st.last[coa] and (now - st.last[coa]) < cfg.airSupportCooldown then
+                return fail("cooldown, next request possible in " .. tostring(math.floor(cfg.airSupportCooldown - (now - st.last[coa]))) .. " s")
+            end
+            if #alive >= cfg.airSupportMaxActive then
+                return fail("already " .. tostring(#alive) .. " air support missions active for this coalition")
+            end
+        end
+
+        -- countries to try: the one of the group under attack first, then the other ones of the coalition
+        local hitCountry = nil
+        local okc, cid = pcall(function() return group:getUnit(1):getCountry() end)
+        if okc and cid then
+            hitCountry = cid
+        end
+        local countries = {}
+        if hitCountry then
+            countries[1] = hitCountry
+        end
+        local okl, clist = pcall(coalition.getCountries, coa)
+        if okl and type(clist) == "table" then
+            for _, c in ipairs(clist) do
+                if c ~= hitCountry then
+                    countries[#countries + 1] = c
+                end
+            end
+        end
+        if #countries == 0 then
+            return fail("no country found for the coalition")
+        end
+
+        -- airbases of the coalition, nearest first
+        local okb, bases = pcall(coalition.getAirbases, coa)
+        if not okb or type(bases) ~= "table" then
+            bases = {}
+        end
+        local nOwn = #bases
+        -- neutral airbases too, when allowed (always during the F10 tests)
+        if cfg.airSupportUseNeutralBases == true or force then
+            local okn, nb = pcall(coalition.getAirbases, coalition.side.NEUTRAL)
+            if okn and type(nb) == "table" then
+                for _, ab in ipairs(nb) do
+                    bases[#bases + 1] = ab
+                end
+            end
+        end
+        if #bases == 0 then
+            return fail("no airbase or FARP owned by the coalition (in the Mission Editor all of them are neutral or of the other side). Set airSupportUseNeutralBases = true to use the neutral ones")
+        end
+        local list = {}
+        local shapes = {}
+        for _, ab in ipairs(bases) do
+            if ab and ab:isExist() then
+                local pt = ab:getPoint()
+                local d = math.sqrt((pt.x - ownPos.x) ^ 2 + (pt.z - ownPos.z) ^ 2)
+                local desc = ab:getDesc()
+                local cat = desc and desc.category
+                local entry = {ab = ab, pt = pt, d = d, name = ab:getName(), neutral = (_ > nOwn)}
+                entry.helipad = (cat == 1) -- FARP on the ground: its waypoints use helipadId instead of airdromeId
+                if cat ~= nil and cat ~= 0 and cat ~= 1 then
+                    entry.why = "non e' un aeroporto o un FARP (navi escluse)"
+                elseif d < cfg.airSupportMinRange then
+                    entry.why = "troppo vicino (< " .. tostring(math.floor(cfg.airSupportMinRange / 1000)) .. " km)"
+                elseif d > cfg.airSupportMaxRange then
+                    entry.why = "troppo lontano (> " .. tostring(math.floor(cfg.airSupportMaxRange / 1000)) .. " km)"
+                end
+                list[#list + 1] = entry
+            end
+        end
+        table.sort(list, function(a, b) return a.d < b.d end)
+
+        local chosen = nil
+        for _, e in ipairs(list) do
+            if not e.why and not chosen then
+                -- warehouse
+                local inv = nil
+                local unlimited = false
+                if cfg.airSupportNeedWarehouse ~= false then
+                    local okw, wh = pcall(function() return e.ab:getWarehouse() end)
+                    if okw and wh then
+                        local oki, i = pcall(function() return wh:getInventory() end)
+                        if oki and type(i) == "table" then
+                            inv = i
+                            e.wh = wh
+                        end
+                    end
+                    -- no aircraft listed: the warehouse is unlimited (or can't be read). Only a warehouse that the mission file marks as limited is taken as really empty
+                    local listed = inv and type(inv.aircraft) == "table" and next(inv.aircraft) ~= nil
+                    if not listed and whUnlimited(e) ~= false then
+                        unlimited = true
+                    end
+                end
+                e.unlimited = unlimited
+                -- country and helicopter type
+                local pickC, pickT = nil, nil
+                for _, c in ipairs(countries) do
+                    local types = heliTypes(inv, c, unlimited)
+                    if #types > 0 then
+                        pickC, pickT = c, types[1]
+                        break
+                    end
+                end
+                if not pickC then
+                    e.why = "nessun elicottero d'attacco adatto in magazzino"
+                else
+                    -- free parking spots: getParking(true) already returns only the free ones (the TO_AC field is not used)
+                    local okp, park = pcall(function() return e.ab:getParking(true) end)
+                    local spots = {}
+                    local nPark = 0
+                    if okp and type(park) == "table" then
+                        for _, p in pairs(park) do
+                            nPark = nPark + 1
+                            if type(p) == "table" and p.vTerminalPos and p.Term_Index and #spots < 2 then
+                                spots[#spots + 1] = p
+                            end
+                        end
+                    end
+                    -- a FARP that doesn't list enough spots: the helicopters start on the FARP position, 40 m apart, without a parking index
+                    if #spots < 2 and e.helipad then
+                        spots = {}
+                        for k = 1, 2 do
+                            spots[k] = {vTerminalPos = {x = e.pt.x + (k - 1) * 40, y = e.pt.y, z = e.pt.z}}
+                        end
+                        e.noParking = true
+                    end
+                    if #spots < 2 then
+                        e.why = "meno di 2 parcheggi liberi (getParking ne ha restituiti " .. tostring(nPark) .. ")"
+                    else
+                        e.country, e.type, e.spots = pickC, pickT, spots
+                        chosen = e
+                    end
+                end
+            end
+        end
+
+        -- debug drawing: every airbase with the reason, the chosen one in green
+        if cfg.markerDebug == true then
+            for _, e in ipairs(list) do
+              if e == chosen or e.d <= cfg.airSupportMaxRange * 1.5 then -- far away bases are not drawn
+                local col = (e == chosen) and {0, 1, 0.2, 1} or {1, 0.5, 0.5, 1}
+                local label = (e == chosen) and ("AIRSUPPORT: base scelta (" .. tostring(math.floor(e.d / 1000)) .. " km" .. (e.neutral and ", neutrale" or "") .. (e.unlimited and ", magazzino illimitato" or "") .. "), " .. tostring(e.type.t) .. " x2") or ("AIRSUPPORT: " .. tostring(e.name) .. ": " .. tostring(e.why or "ok"))
+                shapes[#shapes + 1] = {t = "circle", p = e.pt, r = 500, c = col}
+                shapes[#shapes + 1] = {t = "text", p = {x = e.pt.x + 550, z = e.pt.z}, s = label, c = col}
+              end
+            end
+            shapes[#shapes + 1] = {t = "circle", p = ownPos, r = 12, c = {1, 1, 1, 1}}
+            shapes[#shapes + 1] = {t = "circle", p = ownPos, r = cfg.airSupportMinRange, c = {1, 1, 1, 0.8}, nofill = true, lt = 2}
+            shapes[#shapes + 1] = {t = "circle", p = ownPos, r = cfg.airSupportMaxRange, c = {1, 1, 1, 0.8}, nofill = true, lt = 2}
+            shapes[#shapes + 1] = {t = "circle", p = tgtPos, r = zoneRadius, c = {1, 0.3, 0.3, 1}, nofill = true}
+            shapes[#shapes + 1] = {t = "text", p = {x = tgtPos.x + 60, z = tgtPos.z}, s = "AIRSUPPORT: zona di caccia ai mezzi corazzati (raggio " .. tostring(zoneRadius) .. " m)", c = {1, 0.3, 0.3, 1}}
+            if chosen then
+                shapes[#shapes + 1] = {t = "line", a = chosen.pt, b = tgtPos, c = {0, 1, 0.2, 1}}
+            end
+            pcall(dbgDrawShapes, "airSupport-" .. coaName, shapes)
+        end
+
+        if not chosen then
+            local why = {}
+            for _, e in ipairs(list) do
+                why[#why + 1] = tostring(e.name) .. ": " .. tostring(e.why or "?")
+            end
+            return fail("no suitable airbase. " .. table.concat(why, "; "))
+        end
+
+        -- the group
+        st.counter = st.counter + 1
+        local gName = "AIEN-AIR-" .. coaName .. "-" .. tostring(st.counter)
+        local typeName = chosen.type.t
+        -- loadout: kept simple on purpose. A copy of a loadout already in the mission file for the same helicopter type; if there is none (or anything goes wrong reading it, or airSupportCopyPayload is false) no loadout is set and DCS uses its own default for the type.
+        local payload = nil
+        local payloadSrc = "base"
+        -- 1) a loadout written by the mission designer in AIEN.config.airSupportPayloads[typeName]
+        if type(cfg.airSupportPayloads) == "table" and type(cfg.airSupportPayloads[typeName]) == "table" then
+            payload = cfg.airSupportPayloads[typeName]
+            payloadSrc = "config"
+        end
+        -- 2) a copy of a helicopter of the same type placed in the mission (a late activation group that is never activated is fine)
+        if not payload and cfg.airSupportCopyPayload ~= false then
+            local okpl, pl = pcall(findPayload, typeName, coaName)
+            if okpl and type(pl) == "table" then
+                payload = pl
+                payloadSrc = "mission"
+            end
+        end
+        -- 3) the light anti-armor loadout of the AIEN table (asPayloads)
+        if not payload and asPayloads[typeName] then
+            payload = asPayloads[typeName]
+            payloadSrc = "table"
+        end
+        -- 4) nothing found: no pylons, but full internal fuel and full gun ammo, so at least the cannon works
+        if not payload then
+            local fuel = 1500
+            local okd, desc = pcall(Unit.getDescByName, typeName)
+            if okd and type(desc) == "table" and type(desc.fuelMassMax) == "number" and desc.fuelMassMax > 0 then
+                fuel = desc.fuelMassMax
+            end
+            payload = {pylons = {}, fuel = fuel, flare = 0, chaff = 0, gun = 100}
+        end
+        local units = {}
+        for i = 1, 2 do
+            local sp = chosen.spots[i]
+            local u = {
+                name = gName .. "-" .. tostring(i),
+                type = typeName,
+                x = sp.vTerminalPos.x,
+                y = sp.vTerminalPos.z,
+                alt = sp.vTerminalPos.y,
+                alt_type = "BARO",
+                speed = 0,
+                heading = 0,
+                skill = "High",
+                parking = sp.Term_Index, -- nil on a FARP without listed spots
+                onboard_num = string.format("%03d", st.counter * 10 + i),
+            }
+            if payload then
+                local okcp, cp = pcall(deepCopy, payload)
+                if okcp and type(cp) == "table" then
+                    u.payload = cp
+                end
+            end
+            units[i] = u
+        end
+
+        local bx, bz = chosen.pt.x, chosen.pt.z
+        -- staging point: 5 km before the hunting zone, on the side of the base
+        local dxb, dzb = bx - tgtPos.x, bz - tgtPos.z
+        local lenb = math.max(1, math.sqrt(dxb * dxb + dzb * dzb))
+        local back = math.min(5000, lenb)
+        local sx, sz = tgtPos.x + dxb / lenb * back, tgtPos.z + dzb / lenb * back
+        -- task point: 5 km before the staging point (never beyond 90% of the way back to the base). Here the search and engage task starts
+        local back2 = math.min(back + 5000, lenb * 0.9)
+        if back2 < back then
+            back2 = back
+        end
+        local ex, ez = tgtPos.x + dxb / lenb * back2, tgtPos.z + dzb / lenb * back2
+        -- targets: armored vehicles first, then the other ground vehicles
+        local targetTypes = {"Armored vehicles", "Tanks", "IFV", "APC", "Ground vehicles"}
+        local engageTask = function(n)
+            return {number = n, auto = false, enabled = true, id = "EngageTargetsInZone",
+                    params = {x = tgtPos.x, y = tgtPos.z, point = {x = tgtPos.x, y = tgtPos.z}, zoneRadius = zoneRadius, targetTypes = targetTypes, priority = 0}}
+        end
+        local orbitAlt = 150
+        pcall(function() orbitAlt = land.getHeight({x = tgtPos.x, y = tgtPos.z}) + 150 end)
+        local roeAction = {number = 1, auto = false, enabled = true, id = "WrappedAction", params = {action = {id = "Option", params = {name = 0, value = 0}}}} -- ROE: weapons free
+        local points = {
+            {
+                type = "TakeOffParking", action = "From Parking Area",
+                x = bx, y = bz, alt = chosen.spots[1].vTerminalPos.y, alt_type = "BARO", speed = 0, ETA = 0, ETA_locked = true, formation_template = "",
+                task = {id = "ComboTask", params = {tasks = {roeAction}}},
+            },
+            {
+                -- task point: the search and engage task (en-route) starts here and stays active
+                type = "Turning Point", action = "Turning Point", x = ex, y = ez, alt = 60, alt_type = "RADIO", speed = 55, ETA = 0, ETA_locked = false, formation_template = "",
+                task = {id = "ComboTask", params = {tasks = {engageTask(1)}}},
+            },
+            {
+                -- entry point, 5 km before the hunting area
+                type = "Turning Point", action = "Turning Point", x = sx, y = sz, alt = 60, alt_type = "RADIO", speed = 45, ETA = 0, ETA_locked = false, formation_template = "",
+                task = {id = "ComboTask", params = {tasks = {}}},
+            },
+            {
+                -- hunting area: orbit over it for airSupportDuration (it keeps the helicopters there), the search and engage task stays active
+                type = "Turning Point", action = "Turning Point", x = tgtPos.x, y = tgtPos.z, alt = 60, alt_type = "RADIO", speed = 40, ETA = 0, ETA_locked = false, formation_template = "",
+                task = {id = "ComboTask", params = {tasks = {
+                    engageTask(1),
+                    {
+                        number = 3, auto = false, enabled = true, id = "ControlledTask",
+                        params = {
+                            task = {id = "Orbit", params = {pattern = "Circle", point = {x = tgtPos.x, y = tgtPos.z}, altitude = orbitAlt, speed = 30}},
+                            stopCondition = {duration = cfg.airSupportDuration},
+                        },
+                    },
+                }}},
+            },
+            {
+                type = "Land", action = "Landing", x = bx, y = bz, alt = chosen.spots[1].vTerminalPos.y, alt_type = "BARO", speed = 0, ETA = 0, ETA_locked = false, formation_template = "",
+                task = {id = "ComboTask", params = {tasks = {}}},
+            },
+        }
+        -- the enemy group that fired: attacked directly at the hunting area, before the orbit
+        if tgtGroupId then
+            table.insert(points[4].task.params.tasks, 2, {number = 2, auto = false, enabled = true, id = "AttackGroup", params = {groupId = tgtGroupId}})
+        end
+        -- the base the waypoints refer to: airdromeId for an airbase, helipadId for a FARP
+        for _, wpi in ipairs({1, #points}) do
+            if chosen.helipad then
+                points[wpi].helipadId = chosen.ab:getID()
+            else
+                points[wpi].airdromeId = chosen.ab:getID()
+            end
+        end
+        local gTable = {
+            name = gName, task = "Ground Attack", hidden = false, visible = false, start_time = 0, communication = true, frequency = 124, modulation = 0, uncontrolled = false,
+            x = units[1].x, y = units[1].y, units = units, route = {points = points},
+        }
+
+        local oka, err = pcall(coalition.addGroup, chosen.country, Group.Category.HELICOPTER, gTable)
+        local spawned = Group.getByName(gName)
+        if not oka or not spawned then
+            return fail("spawn failed: " .. tostring(err))
+        end
+
+        st.last[coa] = now
+        st.active[coa][#st.active[coa] + 1] = gName
+        AIEN.airSupportLastReason = "ok, " .. gName .. " (" .. typeName .. " x2, country " .. tostring(chosen.country) .. ") from " .. tostring(chosen.name) .. ", " .. tostring(math.floor(chosen.d / 1000)) .. " km" .. ((payloadSrc == "config" and ", loadout from AIEN.config.airSupportPayloads") or (payloadSrc == "mission" and ", loadout copied from the mission") or (payloadSrc == "table" and ", light loadout of the AIEN table") or ", ONLY CANNON: no loadout for this type in the mission (place a late activation " .. typeName .. " with weapons) or in AIEN.config.airSupportPayloads")
+
+        -- warehouse: take the two helicopters out, when the stock is limited and the API allows it
+        if chosen.wh and cfg.airSupportNeedWarehouse ~= false and not chosen.unlimited then
+            pcall(function()
+                local cnt = chosen.type.n
+                if type(chosen.wh.removeItem) == "function" then
+                    chosen.wh:removeItem(typeName, 2)
+                elseif type(chosen.wh.setItem) == "function" and cnt <= 10000 then
+                    chosen.wh:setItem(typeName, cnt - 2)
+                end
+            end)
+        end
+
+        if cfg.AIEN_debugProcessDetail == true then
+            env.info((tostring(ModuleName) .. ", airSupportSpawn " .. tostring(AIEN.airSupportLastReason)))
+        end
+        return true
+    end
+end
+-- [AS-END]
 
 -- summary tablem holds the "scoring model points" for each condition. This can be seen as a decision matrix for evaluate best reaction available.
 -- used for fast-filtering actions availability based on group leader skill. 
@@ -12337,6 +13764,176 @@ local reactionsDb = {
             ["ARBN"] = 5,
         },          
     },
+    -- [CT-BEGIN] ac_coverTerrain scoring. Index 11 on purpose: event_hit removes actions by number, so new ones go at the end.
+    -- With the default config (skill_action_const = false) the limit is skill*2: Average (4) sees up to 8, so it does NOT get this action; Good and above do.
+    -- Indexes 12, 13 and 14 are taken by ac_retreat, ac_evadeSoft and ac_flank. Air support is no longer a reaction (see AIEN.config.airsupport and update_AIRSUPPORT): the commented ac_airSupport block below is obsolete.
+    [11]    = { -- ac_coverTerrain
+        ["name"] = "ac_coverTerrain",
+        ["ac_function"] = ac_coverTerrain,
+        ["message"] = "We're moving to a nearby spot hidden from the enemy by the terrain.",
+        ["resume"] = true,
+        ["w_cat"] = { -- weapon category
+            [0] = 1.5, -- shell
+            [1] = 1.5, -- missile
+            [2] = 1, -- rocket
+            [3] = 0, -- bomb
+        },
+        ["s_cat"] = { -- unit category
+            [0] = 0, -- airplane
+            [1] = 0, -- helicopter
+            [2] = 2.5, -- ground unit
+            [3] = 1, -- ship
+            [4] = 1.5, -- structure
+        },
+        ["s_indirect"] = {
+            [0] = 1.5, -- not an indirect fire unit
+            [1] = 0, -- is an indirect fire unit
+        },
+        ["s_close"] = { -- shooter is within wpn range
+            [0] = 3, -- not so close: can't shoot back, hiding makes sense
+            [1] = 0.5, -- close: the group can answer, other actions fit better
+        },
+        ["s_fireMis"] = { -- shooter position and speed
+            [0] = 0, -- detailed shooter position not known
+            [1] = 0, -- detailed shooter position known
+        },
+        ["o_cls"] = {
+            ["MBT"] = 1.5,
+            ["ATGM"] = 2,
+            ["MLRS"] = 0.5,
+            ["ARTY"] = 0.5,
+            ["MISSILE"] = 0.5,
+            ["MANPADS"] = 1,
+            ["SHORAD"] = 1,
+            ["AAA"] = 0.5,
+            ["SAM"] = 0,
+            ["IFV"] = 1.5,
+            ["APC"] = 1.5,
+            ["RECCE"] = 1.5,
+            ["LOGI"] = 1.5,
+            ["INF"] = 0.5,
+            ["UNKN"] = 0.5,
+        },
+        ["s_cls"] = {
+            ["MBT"] = 1.5,
+            ["ATGM"] = 1.5,
+            ["MLRS"] = 0,
+            ["ARTY"] = 0,
+            ["MISSILE"] = 0,
+            ["MANPADS"] = 0,
+            ["SHORAD"] = 0.5,
+            ["AAA"] = 0.5,
+            ["SAM"] = 0,
+            ["IFV"] = 1.5,
+            ["APC"] = 1,
+            ["RECCE"] = 1,
+            ["LOGI"] = 0.5,
+            ["INF"] = 0.5,
+            ["UNKN"] = 0.5,
+            ["ARBN"] = 0,
+        },
+    },
+    -- [CT-END]
+    -- [RT-BEGIN] ac_retreat scoring. Index 12. Flat high value: the action is only offered when the group is low on ammo or has lost half of its units (see the [RT] lines in event_hit), and then it must win.
+    -- The best score of the older actions is 28 (fireMissionOnShooter), this one is 35.
+    [12]    = { -- ac_retreat
+        ["name"] = "ac_retreat",
+        ["ac_function"] = ac_retreat,
+        ["message"] = "We're pulling back: low on ammunition or heavy losses.",
+        ["resume"] = false,
+        ["w_cat"] = { [0] = 5, [1] = 5, [2] = 5, [3] = 5 },
+        ["s_cat"] = { [0] = 5, [1] = 5, [2] = 5, [3] = 5, [4] = 5 },
+        ["s_indirect"] = { [0] = 5, [1] = 5 },
+        ["s_close"] = { [0] = 5, [1] = 5 },
+        ["s_fireMis"] = { [0] = 5, [1] = 5 },
+        ["o_cls"] = { ["MBT"] = 5, ["ATGM"] = 5, ["MLRS"] = 5, ["ARTY"] = 5, ["MISSILE"] = 5, ["MANPADS"] = 5, ["SHORAD"] = 5, ["AAA"] = 5, ["SAM"] = 5, ["IF5"] = 5, ["APC"] = 5, ["RECCE"] = 5, ["LOGI"] = 5, ["INF"] = 5, ["UNKN"] = 5, ["ARBN"] = 5 },
+        ["s_cls"] = { ["MBT"] = 5, ["ATGM"] = 5, ["MLRS"] = 5, ["ARTY"] = 5, ["MISSILE"] = 5, ["MANPADS"] = 5, ["SHORAD"] = 5, ["AAA"] = 5, ["SAM"] = 5, ["IF5"] = 5, ["APC"] = 5, ["RECCE"] = 5, ["LOGI"] = 5, ["INF"] = 5, ["UNKN"] = 5, ["ARBN"] = 5 },
+    },
+    -- [RT-END]
+    -- [ES-BEGIN] ac_evadeSoft scoring. Index 13. Flat high value: the action is only offered to LOGI groups (see the [ES] lines in event_hit), and for them it must win. It is also exempt from the skill filter.
+    [13]    = { -- ac_evadeSoft
+        ["name"] = "ac_evadeSoft",
+        ["ac_function"] = ac_evadeSoft,
+        ["message"] = "Unarmed vehicles are leaving the area, away from the shooter.",
+        ["resume"] = true,
+        ["w_cat"] = { [0] = 5.5, [1] = 5.5, [2] = 5.5, [3] = 5.5 },
+        ["s_cat"] = { [0] = 5.5, [1] = 5.5, [2] = 5.5, [3] = 5.5, [4] = 5.5 },
+        ["s_indirect"] = { [0] = 5.5, [1] = 5.5 },
+        ["s_close"] = { [0] = 5.5, [1] = 5.5 },
+        ["s_fireMis"] = { [0] = 5.5, [1] = 5.5 },
+        ["o_cls"] = { ["MBT"] = 5.5, ["ATGM"] = 5.5, ["MLRS"] = 5.5, ["ARTY"] = 5.5, ["MISSILE"] = 5.5, ["MANPADS"] = 5.5, ["SHORAD"] = 5.5, ["AAA"] = 5.5, ["SAM"] = 5.5, ["IF5.5"] = 5.5, ["APC"] = 5.5, ["RECCE"] = 5.5, ["LOGI"] = 5.5, ["INF"] = 5.5, ["UNKN"] = 5.5, ["ARBN"] = 5.5 },
+        ["s_cls"] = { ["MBT"] = 5.5, ["ATGM"] = 5.5, ["MLRS"] = 5.5, ["ARTY"] = 5.5, ["MISSILE"] = 5.5, ["MANPADS"] = 5.5, ["SHORAD"] = 5.5, ["AAA"] = 5.5, ["SAM"] = 5.5, ["IF5.5"] = 5.5, ["APC"] = 5.5, ["RECCE"] = 5.5, ["LOGI"] = 5.5, ["INF"] = 5.5, ["UNKN"] = 5.5, ["ARBN"] = 5.5 },
+    },
+    -- [ES-END]
+    -- [FL-BEGIN] ac_flank scoring. Index 14 (most complex, so only High and Excellent groups can pick it with the default skill filter). Offered only to MBT and IFV groups against a detected direct-fire ground shooter (see the [FL] line in event_hit).
+    [14]    = { -- ac_flank
+        ["name"] = "ac_flank",
+        ["ac_function"] = ac_flank,
+        ["message"] = "We're flanking the enemy before engaging.",
+        ["resume"] = true,
+        ["w_cat"] = { -- weapon category
+            [0] = 1, -- shell
+            [1] = 1, -- missile
+            [2] = 0, -- rocket
+            [3] = 0, -- bomb
+        },
+        ["s_cat"] = { -- unit category
+            [0] = 0, -- airplane
+            [1] = 0, -- helicopter
+            [2] = 3, -- ground unit
+            [3] = 0, -- ship
+            [4] = 0, -- structure
+        },
+        ["s_indirect"] = {
+            [0] = 1, -- not an indirect fire unit
+            [1] = 0, -- is an indirect fire unit
+        },
+        ["s_close"] = { -- shooter is within wpn range
+            [0] = 1, -- not so close
+            [1] = 2, -- close: the group can fight, flanking makes sense
+        },
+        ["s_fireMis"] = { -- shooter position and speed
+            [0] = 0, -- detailed shooter position not known
+            [1] = 1, -- detailed shooter position known
+        },
+        ["o_cls"] = {
+            ["MBT"] = 3,
+            ["ATGM"] = 1,
+            ["MLRS"] = 0,
+            ["ARTY"] = 0,
+            ["MISSILE"] = 0,
+            ["MANPADS"] = 0,
+            ["SHORAD"] = 0,
+            ["AAA"] = 0,
+            ["SAM"] = 0,
+            ["IFV"] = 2.5,
+            ["APC"] = 1,
+            ["RECCE"] = 1,
+            ["LOGI"] = 0,
+            ["INF"] = 1,
+            ["UNKN"] = 0,
+            ["ARBN"] = 0,
+        },
+        ["s_cls"] = {
+            ["MBT"] = 3,
+            ["ATGM"] = 2,
+            ["MLRS"] = 0,
+            ["ARTY"] = 0,
+            ["MISSILE"] = 0,
+            ["MANPADS"] = 0,
+            ["SHORAD"] = 0.5,
+            ["AAA"] = 0.5,
+            ["SAM"] = 0,
+            ["IFV"] = 3,
+            ["APC"] = 2,
+            ["RECCE"] = 2,
+            ["LOGI"] = 1,
+            ["INF"] = 1,
+            ["UNKN"] = 0.5,
+            ["ARBN"] = 0,
+        },
+    },
+    -- [FL-END]
     -- revTODO interesting, does this mean that you planned the "call for air support" feature? -> Chromium: check this out -> yes, it will be added as a client request
     --[[
     [11] 	= {
@@ -12406,6 +14003,19 @@ local reactionsDb = {
     --]]--
 }
 
+-- [CB-BEGIN] user hook AIEN.onReaction, see the comment in the config area. To remove it: delete this block and the two "[CB]" calls (executeReactions and AIEN_testReactions).
+local function callOnReaction(gr, reactionName, ownPos, tgtPos)
+    if type(AIEN.onReaction) == "function" then
+        local ok, err = pcall(function()
+            AIEN.onReaction(gr:getName(), reactionName, gr:getCoalition(), {ownPos = ownPos, tgtPos = tgtPos, group = gr})
+        end)
+        if not ok then
+            env.info((tostring(ModuleName) .. ", AIEN.onReaction raised an error: " .. tostring(err)))
+        end
+    end
+end
+-- [CB-END]
+
 -- the functions that handles the reactions, using priorities
 local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill)
     if gr and gr:isExist() and ownPos and tgtPos and actTbl and saTbl and skill then
@@ -12422,6 +14032,7 @@ local function executeReactions(gr, ownPos, tgtPos, actTbl, saTbl, skill)
                                 env.info(("AIEN.executeReactions, action success = " .. tostring(success)))
                             end
                             if success and success == true then
+                                callOnReaction(gr, dbActData.name, ownPos, tgtPos) -- [CB]
                                 -- message feedback
                                 if AIEN.config.message_feed == true then
 
@@ -12541,6 +14152,7 @@ function AIEN_testReactions(groupName, actionName)
                 env.info(("AIEN.AIEN_testReactions, result " .. tostring(success)))
             end
 			if success and success == true then
+				callOnReaction(gr, actionName, ownPos, tgtPos) -- [CB]
 				-- message feedback
 				if AIEN.config.message_feed == true then
 
@@ -13502,6 +15114,107 @@ local function update_INITIATIVE()
     end
 end
 
+-- [AS] AIR SUPPORT update, PHASE "F": serves the requests stored by event_hit, one per cycle step
+local function update_AIRSUPPORT()
+    if PHASE == "F" then -- confirm correct PHASE of performPhaseCycle
+        if not phase_index or AIEN.config.airsupport ~= true or not airSupportDb or next(airSupportDb) == nil then -- escape condition from the 2nd loop!
+            -- remove the requests already served or dropped (all of them if the feature is off)
+            for k, r in pairs(airSupportDb) do
+                if r.done == true or AIEN.config.airsupport ~= true then
+                    airSupportDb[k] = nil
+                end
+            end
+            AIEN.changePhase()
+            timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + phaseCycleTimer)
+            if AIEN.config.AIEN_debugProcessDetail then
+                env.info((tostring(ModuleName) .. ", update_AIRSUPPORT: phase F completed or skipped"))
+            end
+        else
+            local rData = airSupportDb[phase_index]
+            if rData and rData.done ~= true then
+                if timer.getTime() - rData.time > AIEN.config.airSupportRequestTimeout then
+                    rData.done = true
+                    if AIEN.config.AIEN_debugProcessDetail then
+                        env.info((tostring(ModuleName) .. ", update_AIRSUPPORT: request of " .. tostring(rData.n) .. " too old, dropped"))
+                    end
+                elseif not rData.group or rData.group:isExist() ~= true then
+                    rData.done = true
+                else
+                    local ok, res = pcall(airSupportSpawn, rData.group, rData.ownPos, rData.tgtPos, rData.tgtGroupId)
+                    local reason = tostring(AIEN.airSupportLastReason)
+                    if ok and res == true then
+                        rData.done = true
+                        callOnReaction(rData.group, "airSupport", rData.ownPos, rData.tgtPos)
+                        if AIEN.config.message_feed == true then
+                            local txt = tostring(rData.n) .. ", C2, we're under attack by armored vehicles, air support is on the way: two attack helicopters are taking off."
+                            multyTypeMessage({"text", txt, 20, nil, nil, nil, rData.coa})
+                        end
+                    elseif ok and (string.find(reason, "^cooldown") or string.find(reason, "^already")) then
+                        -- temporary limit: the request waits for the next cycles, until airSupportRequestTimeout
+                    else
+                        rData.done = true
+                        if not ok then
+                            env.info((tostring(ModuleName) .. ", update_AIRSUPPORT: error " .. tostring(res)))
+                        end
+                    end
+                    if AIEN.config.AIEN_debugProcessDetail then
+                        env.info((tostring(ModuleName) .. ", update_AIRSUPPORT: request of " .. tostring(rData.n) .. ", result " .. tostring(res) .. ", " .. reason))
+                    end
+                end
+            end
+            phase_index = getNextKey(phase_keys, phase_index)
+            timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + phaseCycleTimer)
+        end
+    end
+end
+
+-- [AS] test function, used by the F10 test menu of the demo mission: air support for a group, with the nearest enemy unit within 20 km as the target. Ignores AIEN.config.airsupport, the cooldown and the maximum of missions
+function AIEN_testAirSupport(groupName)
+    local g = Group.getByName(groupName)
+    if not g or not g:isExist() then
+        AIEN.airSupportLastReason = "group not found"
+        return false
+    end
+    local u = g:getUnit(1)
+    if not u then
+        AIEN.airSupportLastReason = "group without units"
+        return false
+    end
+    local ownPos = u:getPoint()
+    local coa = g:getCoalition()
+    local tgtPos = nil
+    local tgtGroupId = nil
+    local maxDist = 20000
+    local _search = function(_obj)
+        pcall(function()
+            if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() and _obj:getCoalition() ~= coa and _obj:hasAttribute("Ground Units") then
+                local d = getDist(_obj:getPoint(), ownPos)
+                if d and d < maxDist then
+                    maxDist = d
+                    tgtPos = _obj:getPoint()
+                    tgtGroupId = _obj:getGroup():getID()
+                end
+            end
+        end)
+    end
+    world.searchObjects(Object.Category.UNIT, {id = world.VolumeType.SPHERE, params = {point = ownPos, radius = 20000}}, _search)
+    if not tgtPos then
+        AIEN.airSupportLastReason = "no enemy ground unit within 20 km"
+        return false
+    end
+    AIEN.airSupportTestForce = true
+    local ok, res = pcall(airSupportSpawn, g, ownPos, tgtPos, tgtGroupId)
+    AIEN.airSupportTestForce = nil
+    if not ok then
+        AIEN.airSupportLastReason = "error: " .. tostring(res)
+        return false
+    end
+    if res == true then
+        callOnReaction(g, "airSupport", ownPos, tgtPos)
+    end
+    return res
+end
+
 -- 1ST LEVEL CYCLE FUNCTIONS
 
 function AIEN.changePhase()
@@ -13559,6 +15272,15 @@ function AIEN.changePhase()
     --]]--         
     
     elseif PHASE == "E" then
+        PHASE = "F" -- [AS] air support requests
+        phase_keys = nil
+        phase_keys = createIterator(airSupportDb) -- focus phase_keys on airSupportDb
+        phase_index = phase_keys[1]
+        if AIEN.config.AIEN_debugProcessDetail then
+            env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
+        end
+
+    elseif PHASE == "F" then
         PHASE = "Z" -- LAST STEP
         AIEN.changePhase()
 
@@ -13597,6 +15319,7 @@ function AIEN.performPhaseCycle()
             env.info((tostring(ModuleName) .. ", AIEN.config.firemissions:  " .. tostring(AIEN.config.firemissions)))
             env.info((tostring(ModuleName) .. ", AIEN.config.reactions:     " .. tostring(AIEN.config.reactions)))
             env.info((tostring(ModuleName) .. ", AIEN.config.suppression:   " .. tostring(AIEN.config.suppression)))
+            env.info((tostring(ModuleName) .. ", AIEN.config.airsupport:    " .. tostring(AIEN.config.airsupport)))
             env.info((tostring(ModuleName) .. ", AIEN.config.dismount:      " .. tostring(AIEN.config.dismount)))
             env.info((tostring(ModuleName) .. ", AIEN.config.initiative:    " .. tostring(AIEN.config.initiative)))
         end            
@@ -13616,6 +15339,9 @@ function AIEN.performPhaseCycle()
 
     elseif PHASE == "E" then
         update_INITIATIVE()   
+
+    elseif PHASE == "F" then
+        update_AIRSUPPORT() -- [AS]
         --update_TACTICAL()      
 
     --elseif PHASE == "F" then
@@ -13746,6 +15472,30 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
                                     end                            
                                 end
                             end
+                        end
+
+                        -- [AS] air support part: independent from reactions, it only stores a request that the main loop (update_AIRSUPPORT) will serve
+                        if AIEN.config.airsupport == true then
+                            pcall(function()
+                                if shooter:hasAttribute("Ground Units") and shooter:hasAttribute("Armored vehicles") then
+                                    local detected = true
+                                    local con = group:getController()
+                                    if con then
+                                        local okd, det = pcall(con.isTargetDetected, con, shooter)
+                                        if okd then
+                                            detected = (det == true)
+                                        end
+                                    end
+                                    if detected then
+                                        local sgId = nil
+                                        pcall(function() sgId = shooter:getGroup():getID() end)
+                                        airSupportDb[group:getID()] = {group = group, n = group:getName(), coa = group:getCoalition(), ownPos = position, tgtPos = shooter:getPoint(), tgtGroupId = sgId, time = timer.getTime()}
+                                        if AIEN.config.AIEN_debugProcessDetail == true then
+                                            env.info(("AIEN.event_hit, S_EVENT_HIT, air support request stored for " .. tostring(group:getName())))
+                                        end
+                                    end
+                                end
+                            end)
                         end
 
                         -- reaction part
@@ -13894,19 +15644,19 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
                                         if AIEN.config.AIEN_debugProcessDetail == true then
                                             env.info(("AIEN.event_hit, S_EVENT_HIT, s_fireMis is 0, won't be able to call fire support"))
                                         end	                                  
-                                        av_ac[9] = nil
+                                        av_ac[10] = nil -- remove fireMissionOnShooter (index 9 is coverADS, which is handled separately below)
                                     end 
                                     if not a_pos or not s_detected then -- enemy position unknown
                                         if AIEN.config.AIEN_debugProcessDetail == true then
                                             env.info(("AIEN.event_hit, S_EVENT_HIT, enemy not detected, won't be able to move toward the enemy"))
                                         end	                                  
-                                        av_ac[5] = nil
+                                        av_ac[6] = nil -- remove attack (index 5 is withdraw)
                                     end
                                     if db_group.class == "ARTY" or db_group.class == "MISSILE" or db_group.class == "MLRS" then -- group is an arty or mlrs
                                         if AIEN.config.AIEN_debugProcessDetail == true then
                                             env.info(("AIEN.event_hit, S_EVENT_HIT, ally is an arty or mlrs, won't be able to move toward the enemy"))
                                         end	                                  
-                                        av_ac[5] = nil
+                                        av_ac[6] = nil -- remove attack (index 5 is withdraw)
                                     end
                                     if s_cat == 0 or s_cat == 1 or s_cls == "ARBN" then -- shooter is airborne
                                         if AIEN.config.AIEN_debugProcessDetail == true then
@@ -13915,9 +15665,37 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
                                         av_ac[6] = nil -- remove attack
                                         av_ac[8] = nil -- remove ground support
                                         av_ac[3] = nil -- remove disperse
+                                        av_ac[11] = nil -- [CT] remove coverTerrain, terrain line of sight is meaningless against an airborne shooter
                                     end
                                     if s_cls ~= "ARBN" then -- shooter is not airborne
                                         av_ac[9] = nil -- remove cover ADS
+                                    end
+                                    if s_indirect == 1 then -- [CT] shooter is indirect fire: the line of sight to it is not what matters
+                                        av_ac[11] = nil -- remove coverTerrain
+                                    end
+                                    do -- [RT] retreat is offered only to a group that is low on ammo, or that has lost half or more of its units
+                                        local rtLoss = false
+                                        local rtIni = group:getInitialSize()
+                                        if rtIni and rtIni > 0 and group:getSize() / rtIni <= 0.5 then
+                                            rtLoss = true
+                                        end
+                                        if not (db_group.sa and db_group.sa.low_ammo == true) and not rtLoss then
+                                            av_ac[12] = nil -- remove retreat
+                                        end
+                                    end
+                                    if a_pos and position and getDist(a_pos, position) > AIEN.config.groundSupportMaxShooterDist then -- [GS] the shooter is too far for a ground group to answer: remove ground support
+                                        if AIEN.config.AIEN_debugProcessDetail == true then
+                                            env.info(("AIEN.event_hit, S_EVENT_HIT, shooter farther than groundSupportMaxShooterDist, ground support removed"))
+                                        end
+                                        av_ac[8] = nil -- remove ground support
+                                    end
+                                    if not (db_group.class == "MBT" or db_group.class == "IFV") or s_indirect == 1 or s_cat == 0 or s_cat == 1 or s_cls == "ARBN" or not a_pos or not s_detected then -- [FL] flank: only strong classes, only against a detected direct-fire ground shooter
+                                        av_ac[14] = nil -- remove flank
+                                    end
+                                    if db_group.class == "LOGI" then -- [ES] unarmed logistic groups run away, they don't attack
+                                        av_ac[6] = nil -- remove attack
+                                    else
+                                        av_ac[13] = nil -- remove evadeSoft, only for logistic groups
                                     end
                                     if not unit:hasAttribute("Armored vehicles") then
                                         av_ac[4] = nil -- remove drop smoke
@@ -13930,7 +15708,7 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
                                     end
 
                                     for aSk, action in pairs(av_ac) do
-                                        if aSk > filter then
+                                        if aSk > filter and aSk ~= 13 then -- [ES] evadeSoft (13) is not limited by skill
                                             av_ac[aSk] = nil
                                         end
                                     end
@@ -14038,6 +15816,15 @@ local function event_birth(initiator)
                         --env.info((tostring(ModuleName) .. ", event_birth: s " .. tostring(s)))
                         groundgroupsDb[gp:getID()] = {group = gp, class = c, n = gp:getName(), coa = gp:getCoalition(), detection = det, threat = thr, tasked = false, skill = s}
                         --env.info((tostring(ModuleName) .. ", event_birth: adding to groundgroupsDb " .. tostring(gp:getName() )))
+                    end
+
+                    -- dismount: carriers that appear after mission start get their infantry teams too. Never when CTLD or CSAR are active, and never twice on the same unit (populate_Db already filled the ones present at start)
+                    if AIEN.config.dismount == true and not ctld and not csar then
+                        if initiator:hasAttribute("IFV") or initiator:hasAttribute("APC") or initiator:hasAttribute("Trucks") then
+                            if infcarrierDb[initiator:getID()] == nil then
+                                loadDismountTeams(initiator, gp:getCoalition())
+                            end
+                        end
                     end
                 end
             end

@@ -18,6 +18,8 @@ DSMC_Excl_Tag                   = "DSMC_NoUp"     -- text. Any not flying group 
 DSMC_DynamicCoalitions          = true      -- true / false. If true, when a neutral country asset is hit by one of the two coalition, the entire country will join the opposite coalition in the saved mission file
 DSMC_allowDynamicSpawn          = true      -- true / false. If true, when you create scenario using automatic warehouses filling, it will set all the available airbases and FARP with Dynamic Spawn active. Else, it will leave setting that you decided.
 DSMC_allowDynamicCargo          = true      -- true / false. If true, when you create scenario using automatic warehouses filling, it will set all the available airbases and FARP with Dynamic Cargo active. Else, it will leave setting that you decided.
+DSMC_enhancedAIbehaviour        = true      -- true / false. If true, DSMC will load the AIEN script at mission start: AI dynamic reactions to threat, infantry dismount in battle, and artillery shooting when targets are available in real time (might have performance hit in very complex scenario)
+DSMC_AIEN_airSupport            = false     -- true / false. Requires DSMC_enhancedAIbehaviour. If true, a ground group hit by armored enemies asks for air support: 2 attack helicopters take off from the nearest airbase/FARP of its coalition that has them in the warehouse. It creates new groups
 
 -- ##################################################################
 -- DEDICATED SERVER / SERVER WITHOUT GRAPHICS CUSTOMIZATION #########
