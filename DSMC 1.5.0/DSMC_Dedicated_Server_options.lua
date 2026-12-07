@@ -19,7 +19,11 @@ DSMC_DynamicCoalitions          = true      -- true / false. If true, when a neu
 DSMC_allowDynamicSpawn          = true      -- true / false. If true, when you create scenario using automatic warehouses filling, it will set all the available airbases and FARP with Dynamic Spawn active. Else, it will leave setting that you decided.
 DSMC_allowDynamicCargo          = true      -- true / false. If true, when you create scenario using automatic warehouses filling, it will set all the available airbases and FARP with Dynamic Cargo active. Else, it will leave setting that you decided.
 DSMC_enhancedAIbehaviour        = true      -- true / false. If true, DSMC will load the AIEN script at mission start: AI dynamic reactions to threat, infantry dismount in battle, and artillery shooting when targets are available in real time (might have performance hit in very complex scenario)
+DSMC_AIEN_reactions             = true      -- true / false. Requires DSMC_enhancedAIbehaviour. A ground group that gets hit reacts according to its skill and situational awareness
+DSMC_AIEN_suppression           = true      -- true / false. Requires DSMC_enhancedAIbehaviour and DSMC_AIEN_reactions. Non armoured groups under artillery or air fire are suppressed for 15-45 seconds
+DSMC_AIEN_dismount              = true      -- true / false. Requires DSMC_enhancedAIbehaviour. IFV, APC and trucks dismount infantry teams when appropriate. Can affect performances on low end systems
 DSMC_AIEN_airSupport            = false     -- true / false. Requires DSMC_enhancedAIbehaviour. If true, a ground group hit by armored enemies asks for air support: 2 attack helicopters take off from the nearest airbase/FARP of its coalition that has them in the warehouse. It creates new groups
+DSMC_AIEN_firemissions          = true      -- true / false. Requires DSMC_enhancedAIbehaviour. Artillery fires automatically at targets provided by other ground units and drones
 
 -- ##################################################################
 -- DEDICATED SERVER / SERVER WITHOUT GRAPHICS CUSTOMIZATION #########
