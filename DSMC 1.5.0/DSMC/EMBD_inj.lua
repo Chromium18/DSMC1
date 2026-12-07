@@ -416,6 +416,31 @@ end
                                                                                                                                                            
 function EMBD.sendUnitsData(missionEnv)
 	tblUnitsUpdate = {}
+
+	-- index of already recorded dead units (unitId -> true), built once instead of scanning tblDeadUnits for every unit
+	local deadById = {}
+	for _, dData in pairs(tblDeadUnits) do
+		if dData and dData.unitId then
+			deadById[tonumber(dData.unitId)] = true
+		end
+	end
+	local aliveById = {} -- units found alive: their records are removed from tblDeadUnits at the end
+
+	local function addDead(uId, isInfantry)
+		local nId = tonumber(uId)
+		if nId and not deadById[nId] then
+			tblDeadUnits[#tblDeadUnits + 1] = {unitId = nId, unitInfantry = isInfantry}
+			deadById[nId] = true
+		end
+	end
+
+	local function markAlive(uId)
+		local nId = tonumber(uId)
+		if nId and deadById[nId] then
+			aliveById[nId] = true
+		end
+	end
+
 	for coalitionID,coalition in pairs(missionEnv["coalition"]) do
 		for countryID,country in pairs(coalition["country"]) do
 			for attrID,attr in pairs(country) do
@@ -464,17 +489,13 @@ function EMBD.sendUnitsData(missionEnv)
 										if exclude == false then
 											local uCat			= unit.category
 											if uCat == "Cargos" then
-												curUnit 		= StaticObject.getByName(uName)																					
+												local curUnit 		= StaticObject.getByName(uName)																					
 												if curUnit then -- cargo still exist
-													curUnitPos 		= curUnit:getPosition().p
+													local curUnitPos 		= curUnit:getPosition().p
 													if curUnitPos then
 														tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = false}
 														
-														for dId, dData in pairs(tblDeadUnits) do
-															if dData.unitId == unit.unitId then
-																tblDeadUnits[dId] = nil
-															end
-														end
+														markAlive(unit.unitId)
 														
 														if DSMC_debugProcessDetail == true then
 															--env.info(("EMBD.sendUnitsData add a record in tblUnitsUpdate, cargo"))
@@ -483,13 +504,13 @@ function EMBD.sendUnitsData(missionEnv)
 														if DSMC_debugProcessDetail == true then
 															--env.info(("EMBD.sendUnitsData can't find the cargo position, assuming dead!"))
 														end			
-														tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = true}		
+														addDead(unit.unitId, true)
 													end												
 												else
 													if DSMC_debugProcessDetail == true then
 														--env.info(("EMBD.sendUnitsData add a record in tblDeadUnits to remove cargo"))
 													end		
-													tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = true}												
+													addDead(unit.unitId, true)
 												end	
 											end									
 										else
@@ -513,23 +534,15 @@ function EMBD.sendUnitsData(missionEnv)
 												local curUnit 		= Unit.getByName(uName)
 												
 												if curUnit then
-													curUnitPos 		= curUnit:getPosition().p
-													curUnitCarrier	= curUnit:hasAttribute("Aircraft Carriers")
+													local curUnitPos 		= curUnit:getPosition().p
+													local curUnitCarrier	= curUnit:hasAttribute("Aircraft Carriers")
 													if curUnitPos then
 														tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = curUnitCarrier}
 														if DSMC_debugProcessDetail == true then
 															--env.info(("EMBD.sendUnitsData add a record in tblUnitsUpdate, unit id " .. tostring(unit.unitId) ))
 														end	
 
-														for dId, dData in pairs(tblDeadUnits) do
-															if dData.unitId == unit.unitId then
-																if DSMC_debugProcessDetail == true then
-																	--env.info(("EMBD.sendUnitsData unit was recorded death, removing from table, unit id " .. tostring(unit.unitId) ))
-																end
-																table.remove(tblDeadUnits, dId)
-																--tblDeadUnits[dId] = nil
-															end
-														end
+														markAlive(unit.unitId)
 
 			
 													else
@@ -542,20 +555,8 @@ function EMBD.sendUnitsData(missionEnv)
 															--env.info(("EMBD.sendUnitsData can't find the unit position, assuming dead due to ed dead tracking, unit id " .. tostring(unit.unitId)))
 														end	
 
-														-- check if already there, registered with a standard kill or death
-														local proceed = true
-														for dId, dData in pairs(tblDeadUnits) do 
-															if dData.unitId == unit.unitId then
-																if DSMC_debugProcessDetail == true then
-																	--env.info(("EMBD.sendUnitsData unit identified as already in the table due to death event, unit id " .. tostring(unit.unitId)))
-																end
-																proceed = false
-															end
-														end
-
-														if proceed == true then
-															tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = false}
-														end
+														-- add only if not already there, registered with a standard kill or death
+														addDead(unit.unitId, false)
 													end
 												else
 
@@ -563,20 +564,8 @@ function EMBD.sendUnitsData(missionEnv)
 														--env.info(("EMBD.sendUnitsData can't find the unit, assuming dead due to ed dead tracking, unit id " .. tostring(unit.unitId)))
 													end	
 
-													-- check if already there, registered with a standard kill or death
-													local proceed = true
-													for dId, dData in pairs(tblDeadUnits) do 
-														if dData.unitId == unit.unitId then
-															if DSMC_debugProcessDetail == true then
-																--env.info(("EMBD.sendUnitsData unit identified as already in the table due to death event, unit id " .. tostring(unit.unitId)))
-															end
-															proceed = false
-														end
-													end
-
-													if proceed == true then
-														tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = false}
-													end
+													-- add only if not already there, registered with a standard kill or death
+													addDead(unit.unitId, false)
 												end
 											else
 												if DSMC_debugProcessDetail == true then
@@ -593,6 +582,24 @@ function EMBD.sendUnitsData(missionEnv)
 			end
 		end
 	end
+
+	-- remove records of units found alive, compacting the array (no holes, no skipped elements)
+	if next(aliveById) then
+		local kept = {}
+		for i = 1, table.maxn(tblDeadUnits) do
+			local dData = tblDeadUnits[i]
+			if dData and not (dData.unitId and aliveById[tonumber(dData.unitId)]) then
+				kept[#kept + 1] = dData
+			end
+		end
+		for i = table.maxn(tblDeadUnits), 1, -1 do
+			tblDeadUnits[i] = nil
+		end
+		for i = 1, #kept do
+			tblDeadUnits[i] = kept[i]
+		end
+	end
+
 	if DSMC_debugProcessDetail == true then
 		env.info(("EMBD.sendUnitsData ok"))
 	end		
@@ -711,6 +718,22 @@ end
 
 function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)	
 	if tblSpawned then
+		-- set of group names already in the mission, built once instead of scanning env.mission for every spawned group
+		local missionGroupNames = {}
+		for coalitionID,coalition in pairs(missionEnv["coalition"]) do
+			for countryID,country in pairs(coalition["country"]) do
+				for attrID,attr in pairs(country) do
+					if (type(attr)=="table") and attr["group"] then
+						for groupID,group in pairs(attr["group"]) do
+							if group and group.name then
+								missionGroupNames[group.name] = true
+							end
+						end
+					end
+				end
+			end
+		end
+
 		for id, idData in pairs(tblSpawned) do	
 
 			if DSMC_debugProcessDetail == true then
@@ -719,24 +742,12 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 
 			-- verify existing
 			local proceed = true
-			for coalitionID,coalition in pairs(missionEnv["coalition"]) do
-				for countryID,country in pairs(coalition["country"]) do
-					for attrID,attr in pairs(country) do
-						if (type(attr)=="table") then
-							for groupID,group in pairs(attr["group"]) do
-								if (group) then
-									if group.name == idData.gName then
-										proceed = false
-										tblSpawned[id] = nil
-										if DSMC_debugProcessDetail == true then
-											env.info(("EMBD.updateSpawnedPosition group already existing, skipping"))
-										end	
-									end
-								end
-							end
-						end
-					end
-				end
+			if idData.gName and missionGroupNames[idData.gName] then
+				proceed = false
+				tblSpawned[id] = nil
+				if DSMC_debugProcessDetail == true then
+					env.info(("EMBD.updateSpawnedPosition group already existing, skipping"))
+				end	
 			end
 
 			if proceed == true then				
@@ -792,7 +803,9 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 										local unitHdg	= EMBD.getHeading(object, true)	
 										uData.uHdg = unitHdg
 									end
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then
+										env.info(("EMBD.updateSpawnedPosition udata updated"))
+									end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
@@ -817,7 +830,9 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 								if object:getLife() > 1 then
 									local unitPos  	= object:getPosition().p					
 									uData.uPos = unitPos
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then
+										env.info(("EMBD.updateSpawnedPosition udata updated"))
+									end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
@@ -846,7 +861,9 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 								if object:getLife() > 1 then
 									local unitPos  	= object:getPosition().p					
 									uData.uPos = unitPos
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then
+										env.info(("EMBD.updateSpawnedPosition udata updated"))
+									end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
@@ -880,6 +897,13 @@ function EMBD.getOnGroundAcf()
 	tblUncontrolledAcf = {}
 
 	for i=1, 2 do
+		-- airbases list and positions fetched once per coalition, not once per aircraft
+		local abs = coalition.getAirbases(i) or {}
+		local absPoints = {}
+		for aId, aData in pairs(abs) do
+			absPoints[aId] = Airbase.getPoint(aData)
+		end
+
 		local p = coalition.getGroups(i, 0)
 		for _, pData in pairs(p) do
 			for _, uData in pairs( pData:getUnits() ) do
@@ -888,11 +912,11 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
-					if abs and #abs > 0 then
+					local uPoint = uData:getPoint()
+					if #abs > 0 then
 						for aId, aData in pairs(abs) do
-							local abs_p = Airbase.getPoint(aData)
-							local d = getDist(abs_p, uData:getPoint())
+							local abs_p = absPoints[aId]
+							local d = getDist(abs_p, uPoint)
 							if d and d < distMax then
 								distMax = d
 								ab = aData
@@ -917,11 +941,11 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
-					if abs and #abs > 0 then
+					local uPoint = uData:getPoint()
+					if #abs > 0 then
 						for aId, aData in pairs(abs) do
-							local abs_p = Airbase.getPoint(aData)
-							local d = getDist(abs_p, uData:getPoint())
+							local abs_p = absPoints[aId]
+							local d = getDist(abs_p, uPoint)
 							if d and d < distMax then
 								distMax = d
 								ab = aData
@@ -972,13 +996,9 @@ function EMBD.getWarehouses()
 
 			if contentTbl and resMap then
 				for cIdf, cData in pairs(contentTbl.weapon) do
-					for wsId, wsData in pairs(resMap) do
-						if wsId == cIdf then
-							local q = cData
-							local w = wsData
-
-							contentTbl.weapon[cIdf] = {qty = q, wsd = w}
-						end
+					local wsData = resMap[cIdf]
+					if wsData ~= nil then
+						contentTbl.weapon[cIdf] = {qty = cData, wsd = wsData}
 					end
 				end
 			end
@@ -1005,7 +1025,9 @@ function EMBD.aliveAcfWhAdder()
 		if unit:isExist() then
 			local t = unit:getTypeName()
 			local place = fData.p
-			env.info(("EMBD.aliveAcfWhFixer, adding 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			if DSMC_debugProcessDetail == true then
+				env.info(("EMBD.aliveAcfWhFixer, adding 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			end
 			fData.w:addItem(t, 1)
 		end
 	end
@@ -1017,7 +1039,9 @@ function EMBD.aliveAcfWhSubber()
 		if unit:isExist() then
 			local t = unit:getTypeName()
 			local place = fData.p
-			env.info(("EMBD.aliveAcfWhFixer, removing 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			if DSMC_debugProcessDetail == true then
+				env.info(("EMBD.aliveAcfWhFixer, removing 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			end
 			fData.w:removeItem(t, 1)
 		end
 	end
@@ -1049,12 +1073,27 @@ EMBD.oncallworkflow = function(sanivar, recall)
 		cur_Stack = 0.5 -- start point
 
 
-		EMBD.getAptInfo()
-		EMBD.sendUnitsData(env.mission)
-		EMBD.changeWarehouseCoalition(env.mission)
-		EMBD.updateSpawnedPosition(tblSpawned, env.mission)
-		EMBD.getWarehouses()
-		EMBD.getFlags()
+		-- data collection is spread over different frames (same order as before), so the autosave doesn't freeze a single frame
+		local col_stack = 0.1
+		local col_time = 0
+		local collectSteps = {
+			function() EMBD.getAptInfo() end,
+			function() EMBD.sendUnitsData(env.mission) end,
+			function() EMBD.changeWarehouseCoalition(env.mission) end,
+			function() EMBD.updateSpawnedPosition(tblSpawned, env.mission) end,
+			function() EMBD.getWarehouses() end,
+			function() EMBD.getFlags() end,
+		}
+		for _, step in ipairs(collectSteps) do
+			col_time = col_time + col_stack
+			timer.scheduleFunction(function()
+				local ok, err = pcall(step)
+				if not ok then
+					env.info(("EMBD.oncallworkflow collection step error: " .. tostring(err)))
+				end
+			end, {}, timer.getTime() + col_time)
+		end
+		cur_Stack = col_time + prt_stack -- file writes start after the last collection step
 		
 		
 		local function funcAirbases()
