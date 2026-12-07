@@ -21,8 +21,13 @@ cdata =
 	S247_txt							= _("Restart saved mission every (hours):"),
 	RF10_txt							= _("Remove F10 menù option to save the mission"), 
 
-	AIEN_txt							= _("AI enhancement: AIEN script integration"),
-	AIEN_AS_txt							= _("AIEN air support: attack helicopters respond to armored attacks"),
+	AIEN_Title							= _("AIEN - AI enhancement script"),
+	AIEN_txt							= _("Real time AI enhancement"),
+	AIEN_reactions_txt					= _("Reaction under fire"),
+	AIEN_suppression_txt				= _("Suppression under enemy fire"),
+	AIEN_dismount_txt					= _("Infantry dismount"),
+	AIEN_AS_txt							= _("Air support (attack helicopters)"),
+	AIEN_firemissions_txt				= _("Indirect fire (automatic artillery fire missions)"),
 	HTML_coa_txt						= _("Generate SITREP for: "),
 	
 	DEBUG_txt							= _("Enable detail debug mode. WARNING: activate only for reproduce a bug"),

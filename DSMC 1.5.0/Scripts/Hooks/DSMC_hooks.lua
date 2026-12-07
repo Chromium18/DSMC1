@@ -497,6 +497,10 @@ local function startDSMCprocess()
 								opt_DEBUG_var		= pl_data.DEBUG
 								opt_AIEN_var		= pl_data.AIEN
 								opt_AIEN_AS_var		= pl_data.AIEN_AS
+								opt_AIEN_reac_var	= pl_data.AIEN_reactions
+								opt_AIEN_supr_var	= pl_data.AIEN_suppression
+								opt_AIEN_dism_var	= pl_data.AIEN_dismount
+								opt_AIEN_arty_var	= pl_data.AIEN_firemissions
 
 								--opt_CTLD1_var		= pl_data.CTLD1
 								--opt_CTLD2_var		= pl_data.CTLD2
@@ -588,7 +592,11 @@ local function startDSMCprocess()
 			EMBD_var							= opt_EMDB_var 
 			DYNC_var 							= opt_DYNC_var
 			AIEN_var							= opt_AIEN_var ~= false -- default on, as in optionsDb
-			AIEN_AS_var							= opt_AIEN_AS_var
+			AIEN_AS_var							= opt_AIEN_AS_var == true -- default off, as in optionsDb
+			AIEN_reac_var						= opt_AIEN_reac_var ~= false -- defaults on, as in optionsDb
+			AIEN_supr_var						= opt_AIEN_supr_var ~= false
+			AIEN_dism_var						= opt_AIEN_dism_var ~= false
+			AIEN_arty_var						= opt_AIEN_arty_var ~= false
 
 		else
 			DEBUG_var							= DSMC_DebugMode
@@ -605,7 +613,11 @@ local function startDSMCprocess()
 			EMBD_var							= DSMC_Excl_Tag
 			DYNC_var 							= DSMC_DynamicCoalitions
 			AIEN_var							= DSMC_enhancedAIbehaviour
-			AIEN_AS_var							= DSMC_AIEN_airSupport
+			AIEN_AS_var							= DSMC_AIEN_airSupport == true
+			AIEN_reac_var						= DSMC_AIEN_reactions ~= false
+			AIEN_supr_var						= DSMC_AIEN_suppression ~= false
+			AIEN_dism_var						= DSMC_AIEN_dismount ~= false
+			AIEN_arty_var						= DSMC_AIEN_firemissions ~= false
 
 		end
 
@@ -724,6 +736,10 @@ local function startDSMCprocess()
 		writeDebugBase(DSMC_ModuleName .. ": DYNC_var = " ..tostring(DYNC_var))
 		writeDebugBase(DSMC_ModuleName .. ": AIEN_var = " ..tostring(AIEN_var))
 		writeDebugBase(DSMC_ModuleName .. ": AIEN_AS_var = " ..tostring(AIEN_AS_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_reac_var = " ..tostring(AIEN_reac_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_supr_var = " ..tostring(AIEN_supr_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_dism_var = " ..tostring(AIEN_dism_var))
+		writeDebugBase(DSMC_ModuleName .. ": AIEN_arty_var = " ..tostring(AIEN_arty_var))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_var = " ..tostring(STTS_var))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_path = " ..tostring(STTS_path))
 		writeDebugBase(DSMC_ModuleName .. ": STTS_rAM = " ..tostring(STTS_rAM))
@@ -1024,8 +1040,14 @@ local function startDSMCprocess()
 								local AIENcode = tostring(a:read("*all"))
 								a:close()
 								UTIL.inJectCode("AIENcode", AIENcode)
-								UTIL.inJectCode("AIENconfig", "if AIEN and AIEN.config and AIEN.performPhaseCycle then AIEN.config.airsupport = " .. tostring(AIEN_AS_var == true) .. "; timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + 3); env.info(\"AIEN: initialized by DSMC, airsupport = " .. tostring(AIEN_AS_var == true) .. "\") end")
-								writeDebugDetail(DSMC_ModuleName .. ": AIEN injected, airsupport = " .. tostring(AIEN_AS_var == true))
+								-- the sub-options only count when the master option (AIEN_var) is on, which is the case here
+								local AIENcfg = "AIEN.config.reactions = " .. tostring(AIEN_reac_var) ..
+												"; AIEN.config.suppression = " .. tostring(AIEN_supr_var) ..
+												"; AIEN.config.dismount = " .. tostring(AIEN_dism_var) ..
+												"; AIEN.config.airsupport = " .. tostring(AIEN_AS_var) ..
+												"; AIEN.config.firemissions = " .. tostring(AIEN_arty_var)
+								UTIL.inJectCode("AIENconfig", "if AIEN and AIEN.config and AIEN.performPhaseCycle then " .. AIENcfg .. "; timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + 3); env.info(\"AIEN: initialized by DSMC\") end")
+								writeDebugDetail(DSMC_ModuleName .. ": AIEN injected, config: " .. AIENcfg)
 							else
 								writeDebugBase(DSMC_ModuleName .. ": AIEN.lua not found")
 							end

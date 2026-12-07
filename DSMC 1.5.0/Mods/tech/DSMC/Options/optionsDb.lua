@@ -38,7 +38,11 @@ return {
 	RF10						= DbOption.new():setValue(false):checkbox(), 
 
 	AIEN						= DbOption.new():setValue(true):checkbox(), 
+	AIEN_reactions				= DbOption.new():setValue(true):checkbox(), 
+	AIEN_suppression			= DbOption.new():setValue(true):checkbox(), 
+	AIEN_dismount				= DbOption.new():setValue(true):checkbox(), 
 	AIEN_AS						= DbOption.new():setValue(false):checkbox(), 
+	AIEN_firemissions			= DbOption.new():setValue(true):checkbox(), 
 
 	HTML_coa					= DbOption.new():setValue(0):combo({DbOption.Item(_('All')):Value(0),
 																	DbOption.Item(_('Blue only')):Value(1),
