@@ -3,7 +3,34 @@ local oms       = require('optionsModsScripts')
 local Name = DbOption.Item
 local Range = DbOption.Range
 
+-- AIEN: the sub-options are enabled only when the master "Real time AI enhancement" is checked (same approach as the Tacview mod)
+local DSMCConfigDialog = nil
+
+local function UpdateOptions()
+	if DSMCConfigDialog == nil or DSMCConfigDialog.AIENCheckbox == nil then
+		return
+	end
+
+	local AIENenabled = DSMCConfigDialog.AIENCheckbox:getState()
+	local AIENsub = {"AIEN_reactionsCheckbox", "AIEN_suppressionCheckbox", "AIEN_dismountCheckbox", "AIEN_ASCheckbox", "AIEN_firemissionsCheckbox"}
+	for i, ctrlName in ipairs(AIENsub) do
+		local ctrl = DSMCConfigDialog[ctrlName]
+		if ctrl then
+			ctrl:setEnabled(AIENenabled)
+		end
+	end
+end
+
+local function OnShowDialog(dialogBox)
+	if DSMCConfigDialog ~= dialogBox then
+		DSMCConfigDialog = dialogBox
+	end
+	UpdateOptions()
+end
+
 return {
+
+	callbackOnShowDialog		= OnShowDialog,
 
 	SPWN						= DbOption.new():setValue(true):checkbox(),
 	
@@ -37,7 +64,7 @@ return {
 	S247_time 					= DbOption.new():setValue(6):slider(Range(1, 24)),
 	RF10						= DbOption.new():setValue(false):checkbox(), 
 
-	AIEN						= DbOption.new():setValue(true):checkbox(), 
+	AIEN						= DbOption.new():setValue(true):checkbox():callback(function(value) UpdateOptions() end), 
 	AIEN_reactions				= DbOption.new():setValue(true):checkbox(), 
 	AIEN_suppression			= DbOption.new():setValue(true):checkbox(), 
 	AIEN_dismount				= DbOption.new():setValue(true):checkbox(), 
