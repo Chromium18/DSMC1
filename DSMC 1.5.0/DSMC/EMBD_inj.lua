@@ -970,15 +970,13 @@ function EMBD.getWarehouses()
 				tblWarehousesWsTable = resMap
 			end
 
-			if contentTbl and resMap then
+			if contentTbl and resMap and contentTbl.weapon then
+				-- direct key lookup: the previous nested loop over the whole resource map was O(weapons x resMap)
+				-- for each airbase and caused multi-second freezes on save in missions with many warehouses
 				for cIdf, cData in pairs(contentTbl.weapon) do
-					for wsId, wsData in pairs(resMap) do
-						if wsId == cIdf then
-							local q = cData
-							local w = wsData
-
-							contentTbl.weapon[cIdf] = {qty = q, wsd = w}
-						end
+					local wsData = resMap[cIdf]
+					if wsData ~= nil then
+						contentTbl.weapon[cIdf] = {qty = cData, wsd = wsData}
 					end
 				end
 			end
