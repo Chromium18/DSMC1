@@ -940,6 +940,10 @@ function EMBD.getOnGroundAcf()
 	end
 end
 
+-- the warehouse resource map is the same for every warehouse and does not change during the mission (2300+ entries):
+-- read it once and reuse it, instead of rebuilding it for each airbase on every save
+local whResMapCache = nil
+
 function EMBD.getWarehouses()
 	tblWarehousesContent = {}
 	tblWarehousesWsTable = {}
@@ -965,7 +969,10 @@ function EMBD.getWarehouses()
 			local aptCat = Object.getCategory(Adata)
 
 			local contentTbl = aptWh:getInventory()
-			local resMap = aptWh:getResourceMap()
+			if whResMapCache == nil then
+				whResMapCache = aptWh:getResourceMap()
+			end
+			local resMap = whResMapCache
 			if Aid == 1 then
 				tblWarehousesWsTable = resMap
 			end
