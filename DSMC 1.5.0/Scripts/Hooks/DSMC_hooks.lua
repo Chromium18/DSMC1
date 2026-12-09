@@ -35,7 +35,7 @@ DSMC_ModuleName  			= "HOOKS"
 DSMC_MainVersion 			= "1"
 DSMC_SubVersion 			= "5"
 DSMC_SubSubVersion 			= "0"
-DSMC_Build 					= "3400"
+DSMC_Build 					= "3401"
 DSMC_Date					= "2026/12/09"
 
 -- ## DEBUG TO TEXT FUNCTION DO NOT TOUCH THIS
