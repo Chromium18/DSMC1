@@ -1,0 +1,65 @@
+# Allega in automatico a ogni release (e pre-release) GitHub:
+#   - DSMC.x.y.z.zip  pacchetto OvGME creato dalla radice del repository
+#   - i manuali PDF   dalla cartella Manuals/ del repository, oppure, se la
+#                     cartella non c'e', copiati dalla release precedente
+# Si avvia quando una release viene pubblicata, oppure a mano da Actions
+# indicando il tag (utile per rigenerare gli allegati di una release esistente).
+name: Release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag della release da aggiornare (es. v1.5.0.3401)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Crea lo zip OvGME
+        id: zip
+        run: python3 .github/scripts/build_ovgme_zip.py . dist >> "$GITHUB_OUTPUT"
+
+      - name: Controlla che il tag corrisponda a versione e build
+        run: |
+          expected="v${{ steps.zip.outputs.version }}.${{ steps.zip.outputs.build }}"
+          if [ "$TAG" != "$expected" ]; then
+            echo "::warning::Il tag $TAG non corrisponde a $expected (DSMC_hooks.lua)"
+          fi
+
+      - name: Raccogli i manuali
+        run: |
+          mkdir -p manuals
+          if ls Manuals/*.pdf >/dev/null 2>&1; then
+            cp Manuals/*.pdf manuals/
+            echo "Manuali presi dalla cartella Manuals/"
+          else
+            prev=$(gh api "repos/${{ github.repository }}/releases?per_page=30" \
+              --jq "[.[] | select(.tag_name != \"$TAG\" and .draft == false) | select([.assets[].name | endswith(\".pdf\")] | any)][0].tag_name")
+            if [ -n "$prev" ]; then
+              gh release download "$prev" -R "${{ github.repository }}" -p "*.pdf" -D manuals
+              echo "Manuali copiati dalla release $prev"
+            else
+              echo "::warning::Nessun manuale trovato"
+            fi
+          fi
+          ls -l manuals
+
+      - name: Allega zip e manuali alla release
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" -R "${{ github.repository }}" --clobber \
+            "${{ steps.zip.outputs.zip }}" manuals/*.pdf
