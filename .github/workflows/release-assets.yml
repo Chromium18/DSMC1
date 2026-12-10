@@ -1,0 +1,92 @@
+# Allega in automatico a ogni release (e pre-release) GitHub:
+#   - DSMC.x.y.z.zip  pacchetto OvGME creato dalla radice del repository
+#   - i manuali PDF   dalla cartella Manuals/ del repository, oppure, se la
+#                     cartella non c'e', copiati dalla release precedente
+# Si avvia quando una release viene pubblicata, oppure a mano da Actions
+# indicando il tag (utile per rigenerare gli allegati di una release esistente).
+name: Release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag della release da aggiornare (es. v1.5.0.3401)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # Script dalla versione corrente del workflow (funziona anche per tag vecchi)
+      - uses: actions/checkout@v4
+        with:
+          path: tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Contenuto della mod dal tag della release
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: src
+          persist-credentials: false
+
+      - name: Crea lo zip OvGME
+        id: zip
+        run: python3 tools/.github/scripts/build_ovgme_zip.py src dist >> "$GITHUB_OUTPUT"
+
+      - name: Controlla che il tag corrisponda a versione e build
+        env:
+          VERSION: ${{ steps.zip.outputs.version }}
+          BUILD: ${{ steps.zip.outputs.build }}
+        run: |
+          expected="v${VERSION}.${BUILD}"
+          if [ "$TAG" != "$expected" ]; then
+            echo "::warning::Il tag $TAG non corrisponde a $expected (DSMC_hooks.lua)"
+          fi
+
+      - name: Raccogli i manuali
+        run: |
+          mkdir -p manuals
+          if ls src/Manuals/*.pdf >/dev/null 2>&1; then
+            for f in src/Manuals/*.pdf; do
+              if [ -L "$f" ]; then echo "::error::$f e' un link simbolico"; exit 1; fi
+              cp "$f" manuals/
+            done
+            echo "Manuali presi dalla cartella Manuals/"
+          else
+            # Ultima release, pubblicata prima di questa, che aveva dei PDF allegati
+            cur=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.published_at // empty')
+            prev=""
+            for page in 1 2 3 4 5; do
+              prev=$(gh api "repos/$REPO/releases?per_page=100&page=$page" --jq \
+                "[.[] | select(.tag_name != \"$TAG\" and .draft == false)
+                      | select(\"$cur\" == \"\" or .published_at < \"$cur\")
+                      | select([.assets[].name | endswith(\".pdf\")] | any)][0].tag_name // empty")
+              [ -n "$prev" ] && break
+              [ "$(gh api "repos/$REPO/releases?per_page=100&page=$page" --jq 'length')" -lt 100 ] && break
+            done
+            if [ -n "$prev" ]; then
+              gh release download "$prev" -R "$REPO" -p "*.pdf" -D manuals
+              echo "Manuali copiati dalla release $prev"
+            else
+              echo "::warning::Nessun manuale trovato"
+            fi
+          fi
+          ls -l manuals
+
+      - name: Allega zip e manuali alla release
+        env:
+          ZIP: ${{ steps.zip.outputs.zip }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" -R "$REPO" --clobber "$ZIP" manuals/*.pdf
