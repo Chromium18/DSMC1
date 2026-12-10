@@ -21,7 +21,11 @@ def read_version(hooks: pathlib.Path):
             sys.exit(f"{name} non trovato in {hooks}")
         return m.group(1)
     ver = ".".join(get(n) for n in ("DSMC_MainVersion", "DSMC_SubVersion", "DSMC_SubSubVersion"))
-    return ver, get("DSMC_Build"), get("DSMC_Date")
+    build, date = get("DSMC_Build"), get("DSMC_Date")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", ver) or not re.fullmatch(r"\d+", build) \
+            or not re.fullmatch(r"\d{4}/\d{2}/\d{2}", date):
+        sys.exit(f"Versione/build/data non validi: {ver!r} {build!r} {date!r}")
+    return ver, build, date
 
 
 def main(root: str, out_dir: str):
@@ -39,6 +43,8 @@ def main(root: str, out_dir: str):
 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(mod.rglob("*")):
+            if p.is_symlink():
+                sys.exit(f"Link simbolico non ammesso nel pacchetto: {p}")
             arc = p.relative_to(root_p).as_posix()
             if p.is_dir():
                 z.writestr(arc + "/", b"")
