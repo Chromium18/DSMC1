@@ -35,8 +35,8 @@ DSMC_ModuleName  			= "HOOKS"
 DSMC_MainVersion 			= "1"
 DSMC_SubVersion 			= "5"
 DSMC_SubSubVersion 			= "0"
-DSMC_Build 					= "3402"
-DSMC_Date					= "2026/12/10"
+DSMC_Build 					= "3403"
+DSMC_Date					= "2026/12/11"
 
 -- ## DEBUG TO TEXT FUNCTION DO NOT TOUCH THIS
 local forceServerMode 		= false
