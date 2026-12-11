@@ -62,7 +62,11 @@ class OvgmeZip:
             method, ver = 8, 20
         else:
             comp, method, ver = b"", 0, 0
-        nb = name.encode("utf-8")
+        if not name.isascii():
+            sys.exit(f"Nome non ASCII non ammesso nel pacchetto OvGME: {name!r}")
+        if len(raw) > 0xFFFFFFFF or self.f.tell() > 0xFFFFFFFF:
+            sys.exit("Pacchetto oltre i limiti ZIP classici (4 GB)")
+        nb = name.encode("ascii")
         off = self.f.tell()
         self.f.write(struct.pack("<4s5H3L2H", b"PK\x03\x04", ver, 0, method, self.t, self.d,
                                  crc, len(comp), len(raw), len(nb), 0) + nb + comp)
@@ -98,6 +102,8 @@ def main(root: str, out_dir: str):
     if len(mods) != 1:
         sys.exit(f"Attesa una sola cartella 'DSMC x.y.z' nella radice, trovate: {[m.name for m in mods]}")
     mod = mods[0]
+    if mod.is_symlink():
+        sys.exit(f"Link simbolico non ammesso come cartella della mod: {mod}")
     ver, build, date = read_version(mod / "Scripts" / "Hooks" / "DSMC_hooks.lua")
     if mod.name != f"DSMC {ver}":
         print(f"::warning::La cartella '{mod.name}' non corrisponde alla versione {ver} di DSMC_hooks.lua", file=sys.stderr)
