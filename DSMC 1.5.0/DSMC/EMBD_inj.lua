@@ -879,7 +879,7 @@ function EMBD.getOnGroundAcf()
 
 	tblUncontrolledAcf = {}
 
-	for i=1, 2 do
+	for i=0, 2 do -- neutrals too: their parked aircraft also leave the base warehouse at mission start
 		local p = coalition.getGroups(i, 0)
 		for _, pData in pairs(p) do
 			for _, uData in pairs( pData:getUnits() ) do
