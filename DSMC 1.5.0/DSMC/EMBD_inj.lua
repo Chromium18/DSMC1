@@ -888,7 +888,7 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
+					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
 					if abs and #abs > 0 then
 						for aId, aData in pairs(abs) do
 							local abs_p = Airbase.getPoint(aData)
@@ -917,7 +917,7 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
+					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
 					if abs and #abs > 0 then
 						for aId, aData in pairs(abs) do
 							local abs_p = Airbase.getPoint(aData)
