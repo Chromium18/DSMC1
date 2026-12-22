@@ -879,7 +879,7 @@ function EMBD.getOnGroundAcf()
 
 	tblUncontrolledAcf = {}
 
-	for i=1, 2 do
+	for i=0, 2 do -- 0 = neutral: parked neutral aircraft must be put back too
 		local p = coalition.getGroups(i, 0)
 		for _, pData in pairs(p) do
 			for _, uData in pairs( pData:getUnits() ) do
