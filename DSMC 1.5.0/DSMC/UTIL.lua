@@ -578,7 +578,8 @@ function IncludeTriggeredScript(missionEnv, code, trigComment)
 	missionEnv.trig.flag[currentTrigNum] = true
 	missionEnv.trig.func[currentTrigNum] = "if mission.trig.conditions[" .. currentTrigNum .. "]() then mission.trig.actions[" .. currentTrigNum .. "]() end"
 	missionEnv.trig.conditions[currentTrigNum] = "return(true)"
-	missionEnv.trig.actions[currentTrigNum] = '"a_do_script(\"' .. serializedCode .. '\"); mission.trig.func[' .. currentTrigNum .. ']=nil;'
+	-- %q quotes the code as a valid Lua string literal (quotes, backslashes and newlines escaped)
+	missionEnv.trig.actions[currentTrigNum] = 'a_do_script(' .. string.format("%q", serializedCode) .. '); mission.trig.func[' .. currentTrigNum .. ']=nil;'
 
 	HOOK.writeDebugDetail(ModuleName .. ": IncludeTriggeredScript, done... ")
 	
