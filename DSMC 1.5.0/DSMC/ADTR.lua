@@ -86,7 +86,8 @@ function updateMapResources(missionEnv, mapEnv, tblAddResources)
 					currentTrigNum = tgId
 					HOOK.writeDebugDetail(ModuleName .. ": additional resource trigger already existant. id: " .. tostring(currentTrigNum))
 					--actionsId = table.getn(missionEnv.trigrules[currentTrigNum].actions) + 1
-					actionStr = missionEnv.trig.actions[currentTrigNum]
+					-- actionStr stays "": the trigger is rebuilt below with every file (trigrules actions are reset too),
+					-- appending to the stored string duplicated the actions at every save
 				end
 			end
 			
@@ -121,10 +122,10 @@ function updateMapResources(missionEnv, mapEnv, tblAddResources)
 				if key then
 
 					if ds_data.cat == "sound" then
-						missionEnv.trig.actions[currentTrigNum] = missionEnv.trig.actions[currentTrigNum] ..  '"a_out_sound_c(21, getValueResourceByKey(\"' .. tostring(key) .. '\"), 0);'
+						missionEnv.trig.actions[currentTrigNum] = missionEnv.trig.actions[currentTrigNum] ..  'a_out_sound_c(21, getValueResourceByKey("' .. tostring(key) .. '"), 0);'
 						HOOK.writeDebugDetail(ModuleName .. ": added sound, complete string: " .. tostring(missionEnv.trig.actions[currentTrigNum]))
 					elseif ds_data.cat == "lua" then
-						missionEnv.trig.actions[currentTrigNum] = missionEnv.trig.actions[currentTrigNum] ..  '"a_do_script_file(getValueResourceByKey(\"' .. tostring(key) .. '\"));'
+						missionEnv.trig.actions[currentTrigNum] = missionEnv.trig.actions[currentTrigNum] ..  'a_do_script_file(getValueResourceByKey("' .. tostring(key) .. '"));'
 						HOOK.writeDebugDetail(ModuleName .. ": added file, complete string: " .. tostring(missionEnv.trig.actions[currentTrigNum]))
 					-- OTHER THINGS!?
 					

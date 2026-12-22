@@ -168,8 +168,8 @@ end
 local ModuleName  						= "AIEN"
 local MainVersion 						= "1"
 local SubVersion 						= "5"
-local Build 							= "0201"
-local Date								= "2026.12.07"
+local Build 							= "0202"
+local Date								= "2026.12.19"
 
 --## LOCAL LOW LEVEL VARIABLES
 
@@ -181,6 +181,7 @@ local AIEN_lfs 					    	= _G.lfs		    -- check if lfs is available in mission e
 local PHASE                             = "Initialization"  -- used by FSM, don't change, it won't affect anything
 local phase_index                   	= nil
 local phase_keys                        = {}
+local phase_pos                         = 1                 -- position of phase_index inside phase_keys, used by FSM
 local phaseCycleTimer                   = 0.2               -- seconds, used by FSM. Define how much time pass between a loop entry calculation and another. You might want to reduce it further or if you feel DCS being "slow" you can raise up to 1.0 second. 
 local rndMinRT_xper                     = 2                 -- seconds counted as minimum basic reaction time after an event (beware, reaction time also depends on group averaged skill)
 local rndMacRT_xper                     = 4                 -- seconds counted as maximum basic reaction time after an event (beware, reaction time also depends on group averaged skill)
@@ -7861,7 +7862,7 @@ local function getTerrainSlopeAtPoint(p1, radius)
     return maxSlope  -- Ritorna l'inclinazione massima in gradi
 end
 
--- revTODO the code below is not used; an error? -> Chromium: check this out -> nope will be used
+-- NOTE: not called anywhere yet, kept on purpose for upcoming features
 local function getHeading(unit, rawHeading)
 	local unitpos = unit:getPosition()
 	if unitpos then
@@ -8733,7 +8734,7 @@ end
 
 
 --## CAPABILITY CHECKS -- these exist to identify some key characteristics of the group.
--- revTODO the code below is not used; an error? -> Chromium: check this out -> nope will be used
+-- NOTE: not called anywhere yet, kept on purpose for upcoming features
 local function group_hasAttribute(group, attribute) -- group tbl, attribute string (reference on DCS attributes) 
     if group then		
         local units = group:getUnits()
@@ -8758,7 +8759,7 @@ local function group_hasAttribute(group, attribute) -- group tbl, attribute stri
     end
 end
 
--- revTODO the code below is not used; an error? -> Chromium: check this out -> nope will be used
+-- NOTE: not called anywhere yet, kept on purpose for upcoming features
 local function group_hasSensors(group, sensor) -- group tbl, attribute string (reference on DCS attributes) 
     if group then		
         local units = group:getUnits()
@@ -9183,52 +9184,55 @@ local function getUnitClass(unit)
 	end
 end
 
-local function getGroupSkillNum(g) -- important: this try to create an "average skill scoring number" that will be used a lot elsewhere, i.e. for defining reaction time or even the available reactions. AIEN does not handle well the "Random" skill value (cause DCS skill is not available in real time): for best purpose, you should define the skill value of your ground units in the ME.
-    local id = g:getID()
-    --env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(g:getName()) ))
-	for _,coalition in pairs(env.mission["coalition"]) do
-		for _,country in pairs(coalition["country"]) do
-			for attrID,attr in pairs(country) do
-				if (type(attr)=="table") then
-					if attrID == "vehicle" then
-						for _,group in pairs(attr["group"]) do
-							if (group) then	
-                                if group.groupId == id then
-                                    --env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(g:getName()).. " group found" ))
-                                    local skLevel = 0
-                                    local unitsCount = 0
-                                
-                                    for _, unit in pairs(group["units"]) do
-                                        local skTbl = skills[unit.skill]
-                                        if skTbl then
-                                            local val = skTbl.skillVal
-                                            if unit.skill == "Random" then
-                                                val = aie_random(4,12)
-                                            end
-                                            skLevel = skLevel + val
-                                            unitsCount = unitsCount + 1
-                                            --env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(skLevel) .. ", unit num " .. tostring(unitsCount) ))
-                                        end
-                                    end
+-- vehicle groups of the mission file indexed by groupId, built once on first use (the mission file doesn't change)
+local missionVehicleGroupsById = nil
+local function getMissionVehicleGroup(id)
+    if not missionVehicleGroupsById then
+        missionVehicleGroupsById = {}
+        for _,coalition in pairs(env.mission["coalition"]) do
+            for _,country in pairs(coalition["country"]) do
+                for attrID,attr in pairs(country) do
+                    if (type(attr)=="table") and attrID == "vehicle" and attr["group"] then
+                        for _,group in pairs(attr["group"]) do
+                            if group and group.groupId then
+                                missionVehicleGroupsById[group.groupId] = group
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return missionVehicleGroupsById[id]
+end
 
-                                    if skLevel > 0 then
-                                        local k =  math.floor((skLevel/unitsCount)*10)/10
-                                        if AIEN.config.AIEN_debugProcessDetail == true then
-                                            env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(k)))
-                                        end
-                                        return k
-                                    else
-                                        return 3
-                                    end
-                                end
-							end
-						end	
-					end
-				end
-			end
-		end
-	end	
-    --env.info((tostring(ModuleName) .. ", getGroupSkillNum: sklevel not retournable, going random"))
+local function getGroupSkillNum(g) -- important: this try to create an "average skill scoring number" that will be used a lot elsewhere, i.e. for defining reaction time or even the available reactions. AIEN does not handle well the "Random" skill value (cause DCS skill is not available in real time): for best purpose, you should define the skill value of your ground units in the ME.
+    local group = getMissionVehicleGroup(g:getID()) -- indexed lookup instead of a full env.mission scan
+    if group then
+        local skLevel = 0
+        local unitsCount = 0
+        for _, unit in pairs(group["units"]) do
+            local skTbl = skills[unit.skill]
+            if skTbl then
+                local val = skTbl.skillVal
+                if unit.skill == "Random" then
+                    val = aie_random(4,12)
+                end
+                skLevel = skLevel + val
+                unitsCount = unitsCount + 1
+            end
+        end
+
+        if skLevel > 0 then
+            local k =  math.floor((skLevel/unitsCount)*10)/10
+            if AIEN.config.AIEN_debugProcessDetail == true then
+                env.info((tostring(ModuleName) .. ", getGroupSkillNum: skLevel " .. tostring(k)))
+            end
+            return k
+        else
+            return 3
+        end
+    end
     return aie_random(2,5)
 end
 
@@ -9356,8 +9360,7 @@ local function getDangerClose(vec3, coa, range)
                 },
             }
 
-            local _search = function(_obj)
-                pcall(function()
+            local _search_body = function(_obj) -- defined once, not a new closure per found object
                     if _obj ~= nil and _obj:isExist() and Object.getCategory(_obj) == 1 and _obj:getCoalition() == coa then
                         friendly = true
                         if AIEN.config.AIEN_debugProcessDetail == true then
@@ -9365,7 +9368,9 @@ local function getDangerClose(vec3, coa, range)
                         end
                         return -- is this ok?
                     end
-                end)
+            end
+            local _search = function(_obj)
+                pcall(_search_body, _obj)
             end
             world.searchObjects(Object.Category.UNIT, _volume, _search)
 
@@ -9378,20 +9383,29 @@ local function getDangerClose(vec3, coa, range)
     end
 end
 
+local zoneFilterCacheName = nil
+local zoneFilterCache = false
+
 local function groupInZone(group)
     local point = getLeadPos(group)
     local zone = nil
     
     if point then
     
-        if env.mission and env.mission.triggers and env.mission.triggers.zones and #env.mission.triggers.zones > 0 then
-            for _, zData in pairs(env.mission.triggers.zones) do
-                if zData.name == AIEN.config.AIEN_zoneFilter then
-                    zone = zData
-                    zone.center = {x = zone.x, y = land.getHeight({x = zone.x, y = zone.y}), z = zone.y}
+        -- zone looked up once per filter name (the filter is a global and can change at runtime)
+        if zoneFilterCacheName ~= AIEN.config.AIEN_zoneFilter then
+            zoneFilterCacheName = AIEN.config.AIEN_zoneFilter
+            zoneFilterCache = false
+            if env.mission and env.mission.triggers and env.mission.triggers.zones and #env.mission.triggers.zones > 0 then
+                for _, zData in pairs(env.mission.triggers.zones) do
+                    if zData.name == AIEN.config.AIEN_zoneFilter then
+                        zoneFilterCache = zData
+                        zoneFilterCache.center = {x = zData.x, y = land.getHeight({x = zData.x, y = zData.y}), z = zData.y}
+                    end
                 end
             end
         end
+        zone = zoneFilterCache or nil
 
         if not zone then
             return true
@@ -9448,8 +9462,7 @@ local function getDensityValueAtPoint(vec3, coa, range) -- coa is optional, rang
             },
         }
 
-        local _search = function(_obj)
-            pcall(function()
+        local _search_body = function(_obj) -- defined once, not a new closure per found object
                 if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() then
 
                     if c then
@@ -9482,7 +9495,9 @@ local function getDensityValueAtPoint(vec3, coa, range) -- coa is optional, rang
                         return -- skip this object, no life value
                     end
                 end
-            end)
+        end
+        local _search = function(_obj)
+            pcall(_search_body, _obj)
         end
 
         world.searchObjects(Object.Category.UNIT, _volume, _search)
@@ -9514,29 +9529,83 @@ end
 
 --## AWARENESS CONSTRUCTION FOR FSM USE -- the core of the reaction decision making behaviour: this functions use the upper ones to try to built a virtual situational awareness, and also collect for faster access some key informations.
 
+-- per-typeName caches: class and attributes of a unit type never change during the mission
+local unitClassByType = {}
+local unitAttrByType = {}
+local lowAmmoRefreshTime = 120 -- seconds. low_ammo is informative only, getAmmo() is expensive: refresh it rarely
+
 local function getSA(group) -- built a situational awareness check and also populate intelDb
     
 	if group and group:isExist() == true then
-        local dbEntry = groundgroupsDb[group:getID()] or droneunitDb[group:getID()]
-        local dbGround = groundgroupsDb[group:getID()]
+        local gId = group:getID()
+        local dbEntry = groundgroupsDb[gId] or droneunitDb[gId]
+        local dbGround = groundgroupsDb[gId]
 
         if dbEntry then
 
+            local now = timer.getTime()
+            local units = group:getUnits() -- read once, used for every check below
+            if not units or #units == 0 then
+                return false
+            end
+
             local sa = {}
 
-            -- derivable functions
-            sa.enInContact, sa.targets 	= groupHasTargets(group)
-            sa.loss 		            = groupHasLosses(group)
-            sa.dmg, sa.life, sa.str     = groupStatus(group) -- str must be added
-            sa.low_ammo 	            = groupLowAmmo(group)
-            sa.pos			            = getLeadPos(group)
+            -- targets, status, speed and leader position in a single pass over the units
+            local tbltargets = {}
+            local hasTargets = false
+            local curLife, initLife = 0, 0
+            local speedSum = 0
+            local leadPos = nil
+            for _, uData in pairs(units) do
+                if uData:isExist() then
+                    if not leadPos then
+                        leadPos = uData:getPosition().p -- first existing unit, same as getLeadPos
+                    end
+                    curLife = curLife + uData:getLife()
+                    initLife = initLife + uData:getLife0()
+                    local us = vecmag(uData:getVelocity())
+                    if us and us >= 0 then
+                        speedSum = speedSum + us
+                    end
+                    local uController = uData:getController()
+                    local utblTargets = uController and uController:getDetectedTargets()
+                    if utblTargets then
+                        for _, utData in pairs(utblTargets) do
+                            if utData.object and utData.object:isExist() == true then
+                                tbltargets[utData.object.id_] = utData
+                                hasTargets = true
+                            end
+                        end
+                    end
+                end
+            end
+
+            sa.enInContact, sa.targets = hasTargets, tbltargets
+            sa.loss                     = group:getSize() ~= group:getInitialSize()
+            if curLife == initLife then
+                sa.dmg, sa.life, sa.str = false, 1, curLife
+            else
+                sa.dmg, sa.life, sa.str = true, math.floor(curLife/initLife*10)/10, curLife
+            end
+
+            -- low ammo: refreshed only every lowAmmoRefreshTime seconds
+            if dbEntry.lowAmmoTime and (now - dbEntry.lowAmmoTime) < lowAmmoRefreshTime then
+                sa.low_ammo = dbEntry.lowAmmo
+            else
+                sa.low_ammo = groupLowAmmo(group)
+                dbEntry.lowAmmo = sa.low_ammo
+                dbEntry.lowAmmoTime = now
+            end
+
+            sa.pos			            = leadPos
             sa.coa                      = group:getCoalition()
             sa.det                      = dbEntry["detection"]
             sa.rng                      = dbEntry["threat"]
             sa.cls                      = dbEntry["class"]
             sa.nearAlly                 = nil -- table {n = amount, p = nearest position, s = strength as life count}
             sa.nearEnemy                = nil -- table {n = amount, p = nearest position, s = strength as life count}
-            sa.moving                   = getGroupSpeed(group) -- will be set to true if the group is moving        
+            sa.moving                   = speedSum -- will be > 0 if the group is moving        
 
             if sa.moving and sa.moving > 0 and dbGround then
                 movingGroups = movingGroups + 1              
@@ -9571,117 +9640,111 @@ local function getSA(group) -- built a situational awareness check and also popu
                         sa.det = 2000
                     end
                 end 
-            
-                -- nearby allies (within proxyUnitsDistance)
-                local an = 0
-                local as = 0
-                local near_a = nil
-                local _volume = {
-                    id = world.VolumeType.SPHERE,
-                    params = {
-                        point = sa.pos,
-                        radius = AIEN.config.proxyUnitsDistance,
-                    },
-                }
-                local _search = function(_obj)
-                    pcall(function()
-                        if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() then
-                            local o_coa = _obj:getCoalition()
+
+                -- update intelDb with own detected targets
+                if hasTargets then
+                    local t = math.floor(now)
+                    for _, tgtData in pairs(sa.targets) do
+                        local tgt = tgtData.object
+                        if pcallGetCategory(tgt) == 1 then -- also checks existence
+                            local t_id = tgt:getID()
+                            local t_type = "unknown"
+                            if tgtData.type == true then -- type is a field of the detected target entry, not of the unit
+                                t_type = tgt:getTypeName()
+                            end
+
+                            -- class and attributes cached per type name
+                            local typeName = tgt:getTypeName()
+                            local t_cls = unitClassByType[typeName]
+                            if t_cls == nil then
+                                t_cls = getUnitClass(tgt)
+                                unitClassByType[typeName] = t_cls
+                            end
+                            local t_attr = unitAttrByType[typeName]
+                            if t_attr == nil then
+                                local ob_desc = tgt:getDesc()
+                                t_attr = (ob_desc and ob_desc.attributes) or false
+                                unitAttrByType[typeName] = t_attr
+                            end
+
+                            local existing = intelDb[t_id]
+                            intelDb[t_id] = {
+                                obj = tgt,
+                                pos = tgt:getPosition().p,
+                                coa = tgt:getCoalition(),
+                                life = tgt:getLife(),
+                                record = t,
+                                speed = vecmag(tgt:getVelocity()),
+                                type = t_type,
+                                ucat = tgt:getCategory(),
+                                scat = nil,
+                                attr = t_attr or nil,
+                                cls = t_cls,
+                                identifier = sa.cls,
+                                targeted = existing and existing.targeted or nil, -- keep fire mission state, cleared by update_ISR after targetedTimeout
+                            }
+                        end
+                    end           
+                end
+
+                -- nearby allies and known enemies (within proxyUnitsDistance) in a single search:
+                -- enemies count only if present in intelDb with a recent record, as before
+                local proxy = AIEN.config.proxyUnitsDistance
+                local intelTimeout = AIEN.config.intelDbTimeout
+                local an, as, near_a, near_a_d = 0, 0, nil, proxy
+                local en, es, near_e, near_e_d = 0, 0, nil, proxy
+
+                local function checkObj(_obj)
+                    if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() then
+                        local o_coa = _obj:getCoalition()
+                        if not o_coa or o_coa == 0 then -- skip neutral
+                            return
+                        end
+                        if o_coa == sa.coa then -- ally
                             local o_pos = _obj:getPosition().p
                             local o_str = _obj:getLife()
-                            if o_coa and o_pos and o_str then
-                                if o_coa ~= 0 then -- skip neutral
-                                    if o_coa == sa.coa then -- ally
-                                        local md = AIEN.config.proxyUnitsDistance
-                                        local d = getDist(sa.pos, o_pos)
-                                        an = an + 1
-                                        as = as + o_str
-                                        if d < md then
-                                            md = d
-                                            near_a = o_pos
-                                        end
+                            if o_pos and o_str then
+                                local d = getDist(sa.pos, o_pos)
+                                an = an + 1
+                                as = as + o_str
+                                if d < near_a_d then
+                                    near_a_d = d
+                                    near_a = o_pos
+                                end
+                            end
+                        else -- enemy: only what intel knows
+                            local iData = intelDb[_obj:getID()]
+                            if iData and iData.coa ~= sa.coa and (now - iData.record) < intelTimeout then
+                                local d = getDist(sa.pos, iData.pos)
+                                if d < proxy then
+                                    en = en + 1
+                                    es = es + iData.life
+                                    if d < near_e_d then
+                                        near_e_d = d
+                                        near_e = iData.pos
                                     end
                                 end
                             end
                         end
-                    end)
-                end
-                world.searchObjects(Object.Category.UNIT, _volume, _search)	
-                if an and near_a and as then
-                    sa.nearAlly = {n = an, p = near_a, s = as}
-                end
-
-                -- update intelDb
-                if sa.targets and sa.targets ~= {} then
-                    for _, tgtData in pairs(sa.targets) do
-                        local tgt = tgtData.object
-
-                        local check = pcallGetCategory(tgt)
-
-                        if check == 1 then
-                            if tgt and tgt:isExist() then
-                                local t_id = tgt:getID()
-                                local t_pos = tgt:getPosition().p
-                                local t_coa = tgt:getCoalition()
-                                local t_life = tgt:getLife()
-                                local t = math.floor(timer.getTime())
-                                local s = vecmag(tgt:getVelocity())
-
-                                local knownType = tgt.type
-                                local t_type = nil
-                                if knownType == true then
-                                    t_type = tgt:getTypeName()
-                                else
-                                    t_type = "unknown"
-                                end
-
-                                local ob_cat = pcallGetCategory(tgt)
-                                local t_ucat = nil
-                                local t_scat = nil
-                                if ob_cat and ob_cat == 1 then
-                                    t_ucat = tgt:getCategory()
-                                elseif ob_cat and ob_cat == 3 then
-                                    t_scat = tgt:getCategory()
-                                end
-
-                                local ob_desc = tgt:getDesc()
-                                local t_attr = nil
-                                if ob_desc and ob_desc.attributes then
-                                    t_attr = ob_desc.attributes
-                                end
-
-                                local t_cls = getUnitClass(tgt)
-                                intelDb[t_id] = {obj = tgt, pos = t_pos, coa = t_coa, life = t_life, record = t, speed = s, type = t_type, ucat = t_ucat, scat = t_scat, attr = t_attr, cls = t_cls, identifier = sa.cls}
-                            
-                            end
-                        end
-                    end           
-                end        
-
-                -- nearby enemies (use combined intel source DBs) + update intelDb
-                local near_e = nil
-                local es = 0
-                local en = 0
-                local dist = nil
-                for iId, iData in pairs(intelDb) do
-                    if iData.obj:isExist() then
-                        if iData.coa ~= sa.coa and iData.coa ~= 0 and (timer.getTime() - iData.record) < AIEN.config.intelDbTimeout then
-                            local d = getDist(sa.pos, iData.pos)
-                            if d < AIEN.config.proxyUnitsDistance then
-                                en = en + 1
-                                es = es + iData.life
-                                if d < AIEN.config.proxyUnitsDistance then
-                                    near_e = iData.pos
-                                    dist = d
-                                end
-                            end                
-                        end
-                    else
-                        intelDb[iId] = nil -- removing the non existing object anymore. Do this any available cycle of intelDb
                     end
                 end
-                if en and near_e and es then
-                    sa.nearEnemy = {n = en, p = near_e, s = es, d = dist}
+                local _search = function(_obj)
+                    pcall(checkObj, _obj) -- no closure created per object
+                end
+                local _volume = {
+                    id = world.VolumeType.SPHERE,
+                    params = {
+                        point = sa.pos,
+                        radius = proxy,
+                    },
+                }
+                world.searchObjects(Object.Category.UNIT, _volume, _search)
+
+                if an > 0 and near_a then
+                    sa.nearAlly = {n = an, p = near_a, s = as}
+                end
+                if en > 0 and near_e then
+                    sa.nearEnemy = {n = en, p = near_e, s = es, d = near_e_d}
                 end
 
                 return sa
@@ -9710,7 +9773,7 @@ end
 
 
 --## BASIC STATE ACTION -- these are basic command for the group.
--- revTODO the code below is not used; an error? -> Chromium: check this out -> nope will be used
+-- NOTE: not called anywhere yet, kept on purpose for upcoming features
 local function groupGoQuiet(group)
     if group and group:isExist() == true then	
         local gController = group:getController()
@@ -9722,7 +9785,7 @@ local function groupGoQuiet(group)
     end
 end
 
--- revTODO the code below is not used; an error? -> Chromium: check this out -> nope will be used
+-- NOTE: not called anywhere yet, kept on purpose for upcoming features
 local function groupGoActive(group)
     if group and group:isExist() == true then
         local gController = group:getController()
@@ -9777,26 +9840,40 @@ local function groupPreventDisperse(group)
     end
 end
 
+local suppressedUntil = {} -- [groupId] = mission time until which the group is already suppressed
+
 local function groupSuppress(group) -- quite important: provide random "suppression" effect by enabling the ROE "hold fire" for a limited amount of time that will depend from group skill
     if group and group:isExist() == true then
+        local gId = group:getID()
+        local now = timer.getTime()
+
+        -- already suppressed: don't stack ROE changes and restore timers on every hit
+        if suppressedUntil[gId] and suppressedUntil[gId] > now then
+            return
+        end
+
         local c = group:getController()
         if c then
-			local s = getGroupSkillNum(group)
+            -- use the skill already stored in the db; full env.mission scan only as fallback
+            local dbEntry = groundgroupsDb[gId]
+			local s = (dbEntry and dbEntry.skill) or getGroupSkillNum(group)
 			local st = getReactionTime(s)*2
-			
+
             c:setOption(AI.Option.Ground.id.ROE, 4)
+            suppressedUntil[gId] = now + st
             if AIEN.config.AIEN_debugProcessDetail == true then
                 env.info(("AIEN.groupSuppress group has been suppressed " .. tostring(group:getName()) ))
-            end	
+            end
             local back = function()
-                c:setOption(AI.Option.Ground.id.ROE, 2)
+                suppressedUntil[gId] = nil
+                if group and group:isExist() == true then
+                    c:setOption(AI.Option.Ground.id.ROE, 2)
+                end
             end
-            if back then
-                timer.scheduleFunction(back, {}, timer.getTime() + st)
-            end
+            timer.scheduleFunction(back, {}, now + st)
         end
     end
-end 
+end
 
 
 --## MISSION ACTION -- these are more advanced command for groups
@@ -10226,6 +10303,64 @@ end
 -- Used only when AIEN.config.markerDebug is true (see the config area). To remove the visual debug: set it to false, or delete the "[DBG]" lines and this block.
 local ctMarks = {}
 local ctMarkId = 771000
+-- resume the Mission Editor route after a reaction, from the first waypoint still ahead of the
+-- group (moving straight to the last waypoint skipped the planned path, the road legs and the
+-- waypoint tasks). Falls back to moveToPoint(fallbackDest) when there is no usable ME route
+local function resumeMERoute(group, fallbackDest, reqUseRoad)
+    if not group or group:isExist() ~= true then
+        return false
+    end
+    local points = getMEroute(group)
+    local lead = group:getUnit(1)
+    if points and #points > 1 and lead then
+        local gp = lead:getPosition().p
+        local function px(p) if p.point then return p.point.x end return p.x end
+        local function py(p) if p.point then return p.point.y end return p.y end
+        local function dd(ax, ay, bx, by) local dx, dy = ax-bx, ay-by return math.sqrt(dx*dx + dy*dy) end
+
+        -- closest waypoint (the first one is the spawn point and is skipped)
+        local k, kd = nil, nil
+        for i = 2, #points do
+            local x, y = px(points[i]), py(points[i])
+            if x and y then
+                local d = dd(gp.x, gp.z, x, y)
+                if not kd or d < kd then
+                    k, kd = i, d
+                end
+            end
+        end
+        if k then
+            -- already past it: go on from the next one
+            if k < #points then
+                local nx, ny = px(points[k+1]), py(points[k+1])
+                local kx, ky = px(points[k]), py(points[k])
+                if nx and kx and dd(gp.x, gp.z, nx, ny) < dd(kx, ky, nx, ny) then
+                    k = k + 1
+                end
+            end
+            local path = {}
+            path[1] = {x = gp.x, y = gp.z, type = "Turning Point", action = "Off Road", speed = 8, ETA = 0, ETA_locked = false, speed_locked = true, task = {id = "ComboTask", params = {tasks = {}}}}
+            for i = k, #points do
+                local p = points[i]
+                local x, y = px(p), py(p)
+                if x and y then
+                    path[#path+1] = {x = x, y = y, type = p.type or "Turning Point", action = p.action or "Off Road", speed = p.speed or 8, name = p.name, ETA = 0, ETA_locked = false, speed_locked = true, task = p.task or {id = "ComboTask", params = {tasks = {}}}}
+                end
+            end
+            if #path > 1 and goRoute(group, path) then
+                if AIEN.config.AIEN_debugProcessDetail then
+                    env.info(("AIEN.resumeMERoute: " .. tostring(group:getName()) .. " resumes the ME route from waypoint " .. tostring(k)))
+                end
+                return true
+            end
+        end
+    end
+    if fallbackDest then
+        return moveToPoint(group, fallbackDest, 200, 10, reqUseRoad)
+    end
+    return false
+end
+
 local function ctClearMarks(gName) -- no argument: removes all the marks
     for name, ids in pairs(ctMarks) do
         if gName == nil or gName == name then
@@ -10346,20 +10481,18 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
             if hitPos.x and hitPos.z and tgtPos.x and tgtPos.z then
 
                 local arty = nil
+                local artyEntry = nil -- db entry, marked as tasked only when the fire mission is actually planned
                 for _, og in pairs(groundgroupsDb) do
                     if og.coa == coa and og.tasked == false then
                         if og.class == "ARTY" or og.class == "MLRS" then --  or og.class == "MLRS" -- not considering MLRS as they're intended for more area or tactical fire
-                            if og.group and og.group:isExist() == true and og.sa and og.sa.pos then
+                            if og.threat and og.group and og.group:isExist() == true and og.sa and og.sa.pos then
                                 local d = getDist(og.sa.pos, tgtPos)
                                 if d < og.threat*0.9 then
-                                    og.tasked = true
-                                    og.taskTime = timer.getTime()
-                                    og.firePoint = tgtPos
-                                    
                                     if AIEN.config.AIEN_debugProcessDetail == true then
                                         env.info((tostring(ModuleName) .. ", counterBattery artillery potentially available"))
                                     end
                                     arty = og.group
+                                    artyEntry = og
                                     break
                                 end
                             end
@@ -10380,8 +10513,7 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                         },
                     }
 
-                    local _search = function(_obj)
-                        pcall(function()
+                    local _search_body = function(_obj) -- defined once, not a new closure per found object
                             if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() and _obj:getCoalition() == coa then
                                 if _obj:hasAttribute("SAM SR") or _obj:hasAttribute("SAM TR") or _obj:hasAttribute("EWR") then
                                     local d = getDist(_obj:getPoint(), hitPos)
@@ -10391,7 +10523,9 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                                     end
                                 end
                             end
-                        end)
+                    end
+                    local _search = function(_obj)
+                        pcall(_search_body, _obj)
                     end
                     world.searchObjects(Object.Category.UNIT, _volume, _search)
 
@@ -10457,6 +10591,10 @@ local function counterBattery(hitPos, tgtPos, coa) -- this function emulates cou
                     
                                     end
                                 end
+
+                                artyEntry.tasked = true
+                                artyEntry.taskTime = timer.getTime()
+                                artyEntry.firePoint = tgtPos
 
                                 local func = function()
                                     groupfireAtPoint({arty, fpos, 20, "Counter battery fire"})
@@ -10608,14 +10746,15 @@ local function getEnemyStrInrange(_side, _point, _searchDistance)
     }
     
     local _count = 0
-    local _search = function(_obj)
-        pcall(function()
+    local _search_body = function(_obj) -- defined once, not a new closure per found object
             if _obj then
                 if _obj:getLife() > 0 and _obj:getCoalition() == _enemySide then
                     _count = _count + _obj:getLife()
                 end
             end
-        end)
+    end
+    local _search = function(_obj)
+        pcall(_search_body, _obj)
         return true
     end
     world.searchObjects(Object.Category.UNIT, volS, _search)     
@@ -10645,8 +10784,7 @@ local function orderInfantryToMoveToPoint(_group, _destination)
         }
     }
     local _count = 0
-    local _search = function(_obj)
-        pcall(function()
+    local _search_body = function(_obj) -- defined once, not a new closure per found object
 
             -- filters to avoid objects that are not exactly valuable
             local _d = _obj:getDesc()
@@ -10655,7 +10793,9 @@ local function orderInfantryToMoveToPoint(_group, _destination)
                     _count = _count + 1
                 end
             end
-        end)
+    end
+    local _search = function(_obj)
+        pcall(_search_body, _obj)
         return true
     end
     world.searchObjects(Object.Category.SCENERY, volS, _search)     
@@ -11449,7 +11589,7 @@ local function ac_withdraw(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                     end            
                     local funcresumeRoute = function()
                         if group:isExist() then
-                            moveToPoint(group, destination, 200, 10)
+                            resumeMERoute(group, destination)
                         end
                     end
                     if AIEN.config.AIEN_debugProcessDetail == true then
@@ -11542,7 +11682,7 @@ local function ac_attack(group, ownPos, tgtPos, resume, sa, skill) -- this will 
             end            
             local funcresumeRoute = function()
                 if group:isExist() then
-                    moveToPoint(group, destination, 200, 10, false)
+                    resumeMERoute(group, destination, false)
                 end
             end
             if AIEN.config.AIEN_debugProcessDetail == true then
@@ -11599,8 +11739,7 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                 local tblPos = {}
                 local enemies = false
                 
-                local _searchB = function(_obj)
-                    pcall(function()
+                local _searchB_body = function(_obj) -- defined once, not a new closure per found object
                         if _obj ~= nil then
                             local o_desc = _obj:getDesc()
                             if o_desc then
@@ -11610,11 +11749,12 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                                 end
                             end              
                         end
-                    end)
+                end
+                local _searchB = function(_obj)
+                    pcall(_searchB_body, _obj)
                 end
 
-                local _searchU = function(_obj)
-                    pcall(function()
+                local _searchU_body = function(_obj) -- defined once, not a new closure per found object
                         if _obj ~= nil then
                             local o_coa = _obj:getCoalition()
                             if AIEN.config.AIEN_debugProcessDetail then
@@ -11629,7 +11769,9 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                                 end
                             end              
                         end
-                    end)
+                end
+                local _searchU = function(_obj)
+                    pcall(_searchU_body, _obj)
                 end                
 
                 if AIEN.config.AIEN_debugProcessDetail then
@@ -11739,7 +11881,7 @@ local function ac_coverBuildings(group, ownPos, tgtPos, resume, sa, skill) -- th
                                 if AIEN.config.AIEN_debugProcessDetail == true then
                                     env.info((tostring(ModuleName) .. ", ac_coverBuildings group planning coming back to original destination"))
                                 end
-                                moveToPoint(group, destination, 200, 10)
+                                resumeMERoute(group, destination)
                             end
                         end
                         timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(420, 900))     
@@ -11920,7 +12062,7 @@ local function ac_coverADS(group, ownPos, tgtPos, resume, sa, skill) -- this wil
                 end            
                 local funcresumeRoute = function()
                     if group:isExist() then
-                        moveToPoint(group, destination, 200, 10)
+                        resumeMERoute(group, destination)
                     end
                 end
                 if AIEN.config.AIEN_debugProcessDetail == true then
@@ -12195,7 +12337,7 @@ local function ac_coverTerrain(group, ownPos, tgtPos, resume, sa, skill) -- this
                         if AIEN.config.AIEN_debugProcessDetail == true then
                             env.info((tostring(ModuleName) .. ", ac_coverTerrain group planning coming back to original destination"))
                         end
-                        moveToPoint(group, destination, 200, 10)
+                        resumeMERoute(group, destination)
                     end
                 end
                 timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(420, 900))
@@ -12272,7 +12414,7 @@ local function ac_evadeSoft(group, ownPos, tgtPos, resume, sa, skill) -- this wi
                 end
                 local funcresumeRoute = function()
                     if group:isExist() then
-                        moveToPoint(group, destination, 200, 10)
+                        resumeMERoute(group, destination)
                     end
                 end
                 timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(600, 900))
@@ -12523,7 +12665,7 @@ local function ac_flank(group, ownPos, tgtPos, resume, sa, skill) -- this will m
             end
             local funcresumeRoute = function()
                 if group:isExist() then
-                    moveToPoint(group, destination, 200, 10, false)
+                    resumeMERoute(group, destination, false)
                 end
             end
             timer.scheduleFunction(funcresumeRoute, nil, timer.getTime() + aie_random(1200, 1500)) -- longer than ac_attack (900-1200): the flank takes more time
@@ -13934,7 +14076,7 @@ local reactionsDb = {
         },
     },
     -- [FL-END]
-    -- revTODO interesting, does this mean that you planned the "call for air support" feature? -> Chromium: check this out -> yes, it will be added as a client request
+    -- NOTE: obsolete reaction stub. Air support is implemented in update_AIRSUPPORT ([AS], AIEN.config.airsupport), not as a reaction
     --[[
     [11] 	= {
         ["name"] = "ac_airSupport",
@@ -14094,14 +14236,14 @@ function AIEN_testReactions(groupName, actionName)
         local ownPos 		= nil
         local skill 		= nil
 		local coa 			= nil
-        for _, gData in pairs(groundgroupsDb) do
-            if groupName == gData.n then
+        local gObj = Group.getByName(groupName) -- direct lookup instead of scanning groundgroupsDb
+        local gData = gObj and groundgroupsDb[gObj:getID()]
+        if gData and gData.sa then
 				gr 		= gData.group
 				saTbl 	= gData.sa
 				ownPos	= gData.sa.pos
 				skill	= gData.skill
 				coa		= gData.coa
-            end
         end
 
         -- get action info
@@ -14130,8 +14272,7 @@ function AIEN_testReactions(groupName, actionName)
 				},
 			}
 
-			local _search = function(_obj)
-				pcall(function()
+			local _search_body = function(_obj) -- defined once, not a new closure per found object
 					if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() and _obj:getCoalition() ~= coa then
 						local _objPos = _obj:getPoint()
 						if _objPos then
@@ -14142,7 +14283,9 @@ function AIEN_testReactions(groupName, actionName)
 							end
 						end
 					end
-				end)
+			end
+			local _search = function(_obj)
+				pcall(_search_body, _obj)
 			end
 			world.searchObjects(Object.Category.UNIT, _volume, _search)		
 			
@@ -14410,13 +14553,21 @@ local function createIterator(t)
     return keys
 end
 
-local function getNextKey(keys, currentKey)
-    for i, key in ipairs(keys) do
-        if key == currentKey then
-            return keys[i + 1]
+local function getNextKey(keys, currentKey) -- keeps the old signature; uses the stored position instead of a linear search
+    phase_pos = phase_pos + 1
+    return keys[phase_pos]
+end
+
+-- advance phase_index until an entry of groundgroupsDb satisfies filter, within the same tick.
+-- Used by phases that only act on some classes, so they don't spend a whole tick on every other group.
+local function skipToRelevant(filter)
+    while phase_index ~= nil do
+        local g = groundgroupsDb[phase_index]
+        if g and filter(g) then
+            return
         end
+        phase_index = getNextKey(phase_keys, phase_index)
     end
-    return nil
 end
 
 -- 2ND LEVEL CYCLE FUNCTIONS
@@ -14491,7 +14642,6 @@ local function update_GROUND()
                             env.info((tostring(ModuleName) .. ", update_GROUND, group name " .. tostring(gData.n) .. " missing. Removing it"))
                         end
                         groundgroupsDb[phase_index] = nil
-                        phase_keys = createIterator(groundgroupsDb)                        
                     end
 
                 end
@@ -14544,7 +14694,6 @@ local function update_ISR() -- basically clean old ISR data
                             env.info((tostring(ModuleName) .. ", update_ISR, target id " .. tostring(phase_index) .. " missing. Removing it"))
                         end
                         intelDb[phase_index] = nil
-                        phase_keys = createIterator(intelDb) 
                     else
                         if tData.targeted then
                             if type(tData.targeted) == "number" then
@@ -14613,7 +14762,6 @@ local function update_DRONE()
                             env.info((tostring(ModuleName) .. ", update_DRONE, group name " .. tostring(dData.n) .. " missing. Removing it"))
                         end
                         droneunitDb[phase_index] = nil
-                        phase_keys = createIterator(droneunitDb)                        
                     end
 
                 end
@@ -14637,6 +14785,7 @@ end
 -- ARTY update, PHASE "D"
 local function update_ARTY()
     if PHASE == "D" then -- confirm correct PHASE of performPhaseCycle
+        skipToRelevant(function(g) return g.class == "ARTY" or g.class == "MLRS" end) -- only artillery acts in this phase
         if groundgroupsDb and next(groundgroupsDb) ~= nil then -- check that table exist and that it's not void
             if not phase_index or AIEN.config.firemissions == false then -- escape condition from the 2nd loop!
                 AIEN.changePhase()
@@ -14703,9 +14852,8 @@ local function update_ARTY()
                                                             },
                                                         }
 
-                                                        local _search = function(_obj)
-                                                            -- revTODO warning with "pcall", it's a costly feature -> Chromium: check this out  -> wanted to avoid risk of weirdness over DCS bugs
-                                                            pcall(function()
+                                                        -- NOTE: pcall is costly, but it is kept on purpose: DCS objects found by searchObjects can become invalid mid-check
+                                                        local _search_body = function(_obj) -- defined once, not a new closure per found object
                                                                 if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() and _obj:getCoalition() ~= gData.coa then
                                                                     
                                                                     local _obj_id = _obj:getID()
@@ -14745,7 +14893,9 @@ local function update_ARTY()
                                                                     end
 
                                                                 end
-                                                            end)
+                                                        end
+                                                        local _search = function(_obj)
+                                                            pcall(_search_body, _obj)
                                                         end
                                                         world.searchObjects(Object.Category.UNIT, _volume, _search)
 
@@ -14809,9 +14959,8 @@ local function update_ARTY()
                                                         }
 
                                                         local curPri = 0
-                                                        local _search = function(_obj)
-                                                            -- revTODO warning with "pcall", it's a costly feature -> Chromium: check this out  -> wanted to avoid risk of weirdness over DCS bugs
-                                                            pcall(function()
+                                                        -- NOTE: pcall is costly, but it is kept on purpose: DCS objects found by searchObjects can become invalid mid-check
+                                                        local _search_body = function(_obj) -- defined once, not a new closure per found object
                                                                 if _obj ~= nil and Object.getCategory(_obj) == 1 and _obj:isExist() and _obj:getCoalition() ~= gData.coa then
                                                                     
                                                                     local _obj_id = _obj:getID()
@@ -14855,7 +15004,9 @@ local function update_ARTY()
                                                                         end
                                                                     end
                                                                 end
-                                                            end)
+                                                        end
+                                                        local _search = function(_obj)
+                                                            pcall(_search_body, _obj)
                                                         end
                                                         world.searchObjects(Object.Category.UNIT, _volume, _search)
                                                         
@@ -14897,7 +15048,6 @@ local function update_ARTY()
                                 env.info((tostring(ModuleName) .. ", update_ARTY, group name " .. tostring(gData.n) .. " missing. Removing it"))
                             end
                             groundgroupsDb[phase_index] = nil
-                            phase_keys = createIterator(groundgroupsDb)                        
                         end
 
                     end
@@ -14933,6 +15083,9 @@ end
 -- INITIATIVE update, PHASE "F"
 local function update_INITIATIVE()
     if PHASE == "E" then -- confirm correct PHASE of performPhaseCycle
+        skipToRelevant(function(g) -- only these groups can take initiative
+            return g.hasMeRoute == false and (g.class == "MBT" or g.class == "ATGM" or g.class == "IFV" or g.class == "APC")
+        end)
         if groundgroupsDb and next(groundgroupsDb) ~= nil then -- check that table exist and that it's not void
             if not phase_index or AIEN.config.initiative == false or movingGroups >= AIEN.config.maxGroupInMovement then -- escape condition from the 2nd loop!
                 if AIEN.config.AIEN_debugProcessDetail then
@@ -15228,6 +15381,7 @@ function AIEN.changePhase()
         PHASE = "B"
         phase_keys = nil
         phase_keys = createIterator(intelDb) -- focus phase_keys on intelDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15237,6 +15391,7 @@ function AIEN.changePhase()
         PHASE = "C"
         phase_keys = nil
         phase_keys = createIterator(droneunitDb) -- focus phase_keys on droneunitDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15246,6 +15401,7 @@ function AIEN.changePhase()
         PHASE = "D"
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15256,6 +15412,7 @@ function AIEN.changePhase()
         PHASE = "E"
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb -- QUESTO?!?!?!?!
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15265,6 +15422,7 @@ function AIEN.changePhase()
         PHASE = "F"
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15275,6 +15433,7 @@ function AIEN.changePhase()
         PHASE = "F" -- [AS] air support requests
         phase_keys = nil
         phase_keys = createIterator(airSupportDb) -- focus phase_keys on airSupportDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15294,6 +15453,7 @@ function AIEN.changePhase()
         PHASE = "A"
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb
+        phase_pos = 1
         phase_index = phase_keys[1]
         if AIEN.config.AIEN_debugProcessDetail then
             env.info((tostring(ModuleName) .. ", AIEN.changePhase, new PHASE: " .. tostring(PHASE)))
@@ -15309,6 +15469,7 @@ function AIEN.performPhaseCycle()
         populate_Db()
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb
+        phase_pos = 1
         phase_index = phase_keys[1]        
         AIEN.changePhase()
         timer.scheduleFunction(AIEN.performPhaseCycle, {}, timer.getTime() + phaseCycleTimer)
@@ -15319,9 +15480,9 @@ function AIEN.performPhaseCycle()
             env.info((tostring(ModuleName) .. ", AIEN.config.firemissions:  " .. tostring(AIEN.config.firemissions)))
             env.info((tostring(ModuleName) .. ", AIEN.config.reactions:     " .. tostring(AIEN.config.reactions)))
             env.info((tostring(ModuleName) .. ", AIEN.config.suppression:   " .. tostring(AIEN.config.suppression)))
-            env.info((tostring(ModuleName) .. ", AIEN.config.airsupport:    " .. tostring(AIEN.config.airsupport)))
             env.info((tostring(ModuleName) .. ", AIEN.config.dismount:      " .. tostring(AIEN.config.dismount)))
             env.info((tostring(ModuleName) .. ", AIEN.config.initiative:    " .. tostring(AIEN.config.initiative)))
+            env.info((tostring(ModuleName) .. ", AIEN.config.airsupport:    " .. tostring(AIEN.config.airsupport)))
         end            
 
     elseif PHASE == "A" then
@@ -15760,7 +15921,8 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
 
                         -- counter battery part
                         if choosenAct ~= "ac_fireMissionOnShooter" then
-                            if AIEN.config.firemissions == true then
+                            -- counter battery only makes sense against indirect fire shooters (arty/MLRS): skip it for any other hit
+                            if AIEN.config.firemissions == true and shooter:hasAttribute("Indirect fire") then
                                 if shooter:getPoint() and position then
                                     counterBattery(position, shooter:getPoint(), group:getCoalition())
                                 end
@@ -15854,7 +16016,7 @@ end
 
 local function event_dead(initiator)
     
-    -- revTODO why do this twice (once below and then calling Object.getCategory lower)? -> Chromium: check this out -> cause pcallGetCategory only return the objCat and not subCat 
+    -- NOTE: pcallGetCategory is a safe existence check and returns only objCat; Object.getCategory below is needed for subCat
     local check = pcallGetCategory(initiator)
     
     if check then
@@ -15900,6 +16062,21 @@ end
 world.addEventHandler(AIEN.eventHandler)
 
 
+
+--## READ-ONLY ACCESSORS
+-- for other scripts that run next to AIEN (DSMC DGWS reads the intel at export). AIEN does not
+-- depend on them and keeps working as a standalone script
+function AIEN.getIntelDb()
+    return intelDb
+end
+
+function AIEN.isGroupTasked(groupId)
+    local g = groundgroupsDb[groupId]
+    if g and g.tasked == true then
+        return true
+    end
+    return false
+end
 
 --## INIT SCRIPT
 if AIEN.config.dontInitialize then
