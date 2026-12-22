@@ -20,6 +20,67 @@ HOOK.writeDebugDetail(ModuleName .. ": local required loaded")
 WRHSloaded						= false
 tblWarehouses					= nil
 
+-- the live inventory read in the mission lists only what is still in stock: an aircraft type or a
+-- weapon that dropped to 0 is missing from it. Those must be written as 0, or the saved warehouse
+-- keeps the previous amount and every loss down to the last airframe or weapon comes back
+local function findLiveContent(list, whId)
+	for _, aData in pairs(list) do
+		if tonumber(aData.id) == tonumber(whId) and type(aData.wh) == "table" then
+			return aData.wh
+		end
+	end
+	return nil
+end
+
+local function updateAircraftAmounts(whData, live, whId)
+	local stock = live.aircraft or {}
+	local zeroed = 0
+	for _, aCatData in pairs(whData.aircrafts) do
+		for aType, aTypeData in pairs(aCatData) do
+			if type(aTypeData) == "table" then
+				local n = stock[aType] or 0
+				if n == 0 and (aTypeData.initialAmount or 0) > 0 then
+					zeroed = zeroed + 1
+				end
+				aTypeData.initialAmount = n
+			end
+		end
+	end
+	if zeroed > 0 then
+		HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. ", aircraft types out of stock set to 0: " .. tostring(zeroed))
+	end
+end
+
+local function updateWeaponAmounts(whData, live, whId)
+	local qty = {}
+	for wpnId, wpnData in pairs(live.weapon or {}) do
+		if type(wpnData) == 'table' then
+			if type(wpnData.wsd) == 'table' and type(wpnData.wsd[4]) == "number" then
+				local k = wsTypeToString(wpnData.wsd)
+				qty[k] = math.max(qty[k] or 0, wpnData.qty or 0)
+			end
+		else
+			HOOK.writeDebugBase(ModuleName .. ": updateWarehouses wpnId " .. tostring(wpnId) .. " ERROR: something has been added in the wrong way or with DCS bug")
+		end
+	end
+	local zeroed = 0
+	for _, iData in pairs(whData.weapons) do
+		-- an entry with an incomplete wsType cannot be matched: it is left as it is
+		if type(iData) == "table" and type(iData.wsType) == "table" and type(iData.wsType[4]) == "number" then
+			local wConv = {}
+			for i = 1, 4 do wConv[i] = iData.wsType[i] end
+			local n = qty[wsTypeToString(wConv)] or 0
+			if n == 0 and (iData.initialAmount or 0) > 0 then
+				zeroed = zeroed + 1
+			end
+			iData.initialAmount = n
+		end
+	end
+	if zeroed > 0 then
+		HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. ", weapons out of stock set to 0: " .. tostring(zeroed))
+	end
+end
+
 function updateWarehouses(tblContent, tempWarehouses)
 
 	HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses cycle started")
@@ -92,71 +153,18 @@ function updateWarehouses(tblContent, tempWarehouses)
 
 					-- do aircrafts
 					if whData.unlimitedAircrafts == false then
-						--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " aircrafts limited")
-						for aCat, aCatData in pairs(whData.aircrafts) do
-							for aType, aTypeData in pairs(aCatData) do
-
-								for aId, aData in pairs(tblContent_a) do
-									if tonumber(aData.id) == tonumber(whId) then
-										--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " warehouse source found")
-										for aCat, aCont in pairs(aData.wh) do
-											if aCat == "aircraft" then
-												for awId, awData in pairs(aCont) do
-													if awId == aType then
-														--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " aircrafts found " .. tostring(awId))
-														aTypeData.initialAmount = awData
-													end
-												end
-											end
-										end
-									end
-								end
-
-							end
+						local live = findLiveContent(tblContent_a, whId)
+						if live then
+							updateAircraftAmounts(whData, live, whId)
 						end
 					end
 
 					-- do items
 					if whData.unlimitedMunitions == false then
 						--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " weapons limited")
-						for iId, iData in pairs(whData.weapons) do 
-							local wConv = UTIL.deepCopy(iData.wsType)
-							for wId, wData in pairs(wConv) do
-								if wId > 4 then
-									wConv[wId] = nil
-								end
-							end
-
-							for aId, aData in pairs(tblContent_a) do
-								if tonumber(aData.id) == tonumber(whId) then
-									--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " warehouse source found")
-									for awId, awData in pairs(aData.wh) do
-										if awId == "weapon" then
-											for wpnId, wpnData in pairs(awData) do
-												if type(wpnData) == 'table' then
-
-													local a  = nil
-													local b  = nil
-
-													if wpnData.wsd and type(wpnData.wsd) == 'table' and type(wpnData.wsd[4]) == "number" then
-														a = wsTypeToString(wpnData.wsd)	
-													end
-
-													if wConv and type(wConv) == 'table' and type(wConv[4]) == "number" then
-														b = wsTypeToString(wConv)	
-													end
-													if a == b then
-														--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " weapons data set found")
-														iData.initialAmount = wpnData.qty
-													end
-												else
-													HOOK.writeDebugBase(ModuleName .. ": updateWarehouses wpnId " .. tostring(wpnId) .. " ERROR: something has been added in the wrong way or with DCS bug")
-												end
-											end
-										end
-									end
-								end
-							end								
+						local live = findLiveContent(tblContent_a, whId)
+						if live then
+							updateWeaponAmounts(whData, live, whId)
 						end
 					end
 				end
@@ -209,70 +217,18 @@ function updateWarehouses(tblContent, tempWarehouses)
 
 					-- do aircrafts
 					if whData.unlimitedAircrafts == false then
-						for aCat, aCatData in pairs(whData.aircrafts) do
-							for aType, aTypeData in pairs(aCatData) do
-
-								for aId, aData in pairs(tblContent_w) do
-									if tonumber(aData.id) == tonumber(whId) then
-										for aCat, aCont in pairs(aData.wh) do
-											if aCat == "aircraft" then
-												for awId, awData in pairs(aCont) do
-													if awId == aType then
-														aTypeData.initialAmount = awData
-													end
-												end
-											end
-										end
-									end
-								end
-
-							end
+						local live = findLiveContent(tblContent_w, whId)
+						if live then
+							updateAircraftAmounts(whData, live, whId)
 						end
 					end
 
 					-- do items
 					if whData.unlimitedMunitions == false then
 						--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " weapons limited")
-						for iId, iData in pairs(whData.weapons) do 
-							local wConv = UTIL.deepCopy(iData.wsType)
-							for wId, wData in pairs(wConv) do
-								if wId > 4 then
-									wConv[wId] = nil
-								end
-							end
-
-							for aId, aData in pairs(tblContent_w) do
-								if tonumber(aData.id) == tonumber(whId) then
-									--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " warehouse source found")
-									for awId, awData in pairs(aData.wh) do
-										if awId == "weapon" then
-											for wpnId, wpnData in pairs(awData) do
-												if type(wpnData) == 'table' then
-
-
-													local a  = nil
-													local b  = nil
-
-													if wpnData.wsd and type(wpnData.wsd) == 'table' and type(wpnData.wsd[4]) == "number" then
-														a = wsTypeToString(wpnData.wsd)	
-													end
-
-													if wConv and type(wConv) == 'table' and type(wConv[4]) == "number" then
-														b = wsTypeToString(wConv)	
-													end
-
-													if a == b then
-														--HOOK.writeDebugDetail(ModuleName .. ": updateWarehouses whId " .. tostring(whId) .. " weapons data set found")
-														iData.initialAmount = wpnData.qty
-													end
-												else
-													HOOK.writeDebugBase(ModuleName .. ": updateWarehouses wpnId " .. tostring(wpnId) .. " ERROR: something has been added in the wrong way or with DCS bug")										
-												end
-											end
-										end
-									end
-								end
-							end							
+						local live = findLiveContent(tblContent_w, whId)
+						if live then
+							updateWeaponAmounts(whData, live, whId)
 						end
 					end
 

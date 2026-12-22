@@ -888,7 +888,7 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
+					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
 					if abs and #abs > 0 then
 						for aId, aData in pairs(abs) do
 							local abs_p = Airbase.getPoint(aData)
@@ -917,7 +917,7 @@ function EMBD.getOnGroundAcf()
 
 					local distMax = 10000
 					local ab = nil
-					local abs = coalition.getAirbases(i)
+					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
 					if abs and #abs > 0 then
 						for aId, aData in pairs(abs) do
 							local abs_p = Airbase.getPoint(aData)
@@ -1747,7 +1747,19 @@ function EMBD.airDeathFixRecorder:onEvent(event)
 		if place and unit then
 			local uId = unit:getID()
 			local warehouse = place:getWarehouse()
-			tblAircraftInFlightFix[#tblAircraftInFlightFix+1] = {id = uId, u = unit, p = place, w = warehouse}			
+			tblAircraftInFlightFix[#tblAircraftInFlightFix+1] = {id = uId, u = unit, p = place, w = warehouse}
+		end
+	elseif event.id == world.event.S_EVENT_LAND then
+		-- landed: no longer in flight. While it stays on the ground it is counted at the landing base by
+		-- getOnGroundAcf, and when it despawns DCS adds it to that warehouse. Keeping the take-off entry
+		-- counted it also at the departure base until the next save
+		local unit = event.initiator
+		if unit then
+			for fId, fData in pairs(tblAircraftInFlightFix) do
+				if fData.u == unit then
+					tblAircraftInFlightFix[fId] = nil
+				end
+			end
 		end
 	end
 end
