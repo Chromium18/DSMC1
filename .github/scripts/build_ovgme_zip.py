@@ -88,6 +88,9 @@ def walk(z: OvgmeZip, d: pathlib.Path, arc: str):
     for p in sorted(d.iterdir(), key=lambda x: x.name.lower()):
         if p.is_symlink():
             sys.exit(f"Link simbolico non ammesso nel pacchetto: {p}")
+        # OvGME su Windows tratta "\" come separatore e ":" come unita': un nome cosi' uscirebbe dalla cartella della mod
+        if "\\" in p.name or ":" in p.name:
+            sys.exit(f"Nome con separatori non ammesso nel pacchetto: {p}")
         name = f"{arc}/{p.name}"
         if p.is_dir():
             z.add(name + "/")
