@@ -416,167 +416,90 @@ end
                                                                                                                                                            
 function EMBD.sendUnitsData(missionEnv)
 	tblUnitsUpdate = {}
+
+	-- index of already recorded dead units (by unitId) and of units found alive in this pass,
+	-- so we don't scan tblDeadUnits once per unit
+	local deadIndex = {}
+	for _, dData in pairs(tblDeadUnits) do
+		if dData.unitId then
+			deadIndex[tonumber(dData.unitId)] = true
+		end
+	end
+	local aliveIds = {}
+	local aliveFound = false
+
+	local function markAlive(unitId)
+		local id = tonumber(unitId)
+		if id and deadIndex[id] then
+			aliveIds[id] = true
+			aliveFound = true
+			deadIndex[id] = nil
+		end
+	end
+
+	local function addDead(unitId, infantry, checkExisting)
+		local id = tonumber(unitId)
+		if checkExisting and id and deadIndex[id] then
+			return -- already registered with a standard kill or death
+		end
+		tblDeadUnits[#tblDeadUnits + 1] = {unitId = id, unitInfantry = infantry}
+		if id then
+			deadIndex[id] = true
+		end
+	end
+
 	for coalitionID,coalition in pairs(missionEnv["coalition"]) do
 		for countryID,country in pairs(coalition["country"]) do
 			for attrID,attr in pairs(country) do
 				if (type(attr)=="table") then
 					for groupID,group in pairs(attr["group"]) do
+						if (group) then
+							for unitID, unit in pairs(group["units"]) do
+								if unit then
+									if attrID == "plane" then
+										-- planes are skipped
 
-						if (group) then						
-							for unitID, unit in pairs(group["units"]) do																			
-								local isAlive = true
-								
-								if isAlive == true and group and unit then							
-									if attrID == "plane" then	--or attrID == "plane" 	
-										if DSMC_debugProcessDetail == true then
-											--env.info(("EMBD.sendUnitsData found plane, skip"))
-										end
-
-									elseif attrID == "helicopter" then	--or attrID == "plane" 	 -- IS THIS STILL EFFECTIVELY NEEDED!?
-										--DICTPROBLEM
-										--local uName 		= env.getValueDictByKey(unit.name)
-										local uName 		= unit.name
-										local curUnit 		= Unit.getByName(uName)
-																
-										if curUnit  then
-											local uInAir		= curUnit:inAir()
-											if uInAir == false then -- flying things must be grounded!
-												local curUnitPos 		= curUnit:getPosition().p
-
+									elseif attrID == "helicopter" then -- IS THIS STILL EFFECTIVELY NEEDED!?
+										local curUnit = Unit.getByName(unit.name)
+										if curUnit then
+											if curUnit:inAir() == false then -- flying things must be grounded!
+												local curUnitPos = curUnit:getPosition().p
 												tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = true, carrier = false}
-
-												if DSMC_debugProcessDetail == true then
-													--env.info(("EMBD.sendUnitsData add a record in tblUnitsUpdate, helicopter"))
-												end	
 											end
-										end								
+										end
 
 									elseif attrID == "static" then
-
-										local uName 		= unit.name
-										
-										-- check excluded
-										local exclude = false
-										if string.find(uName, ExclusionTag) then
-											exclude = true
-										end
-
-										if exclude == false then
-											local uCat			= unit.category
-											if uCat == "Cargos" then
-												curUnit 		= StaticObject.getByName(uName)																					
-												if curUnit then -- cargo still exist
-													curUnitPos 		= curUnit:getPosition().p
-													if curUnitPos then
-														tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = false}
-														
-														for dId, dData in pairs(tblDeadUnits) do
-															if dData.unitId == unit.unitId then
-																tblDeadUnits[dId] = nil
-															end
-														end
-														
-														if DSMC_debugProcessDetail == true then
-															--env.info(("EMBD.sendUnitsData add a record in tblUnitsUpdate, cargo"))
-														end
-													else													
-														if DSMC_debugProcessDetail == true then
-															--env.info(("EMBD.sendUnitsData can't find the cargo position, assuming dead!"))
-														end			
-														tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = true}		
-													end												
+										local uName = unit.name
+										if not string.find(uName, ExclusionTag) then
+											if unit.category == "Cargos" then
+												local curUnit = StaticObject.getByName(uName)
+												local curUnitPos = curUnit and curUnit:getPosition().p
+												if curUnitPos then -- cargo still exist
+													tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = false}
+													markAlive(unit.unitId)
 												else
-													if DSMC_debugProcessDetail == true then
-														--env.info(("EMBD.sendUnitsData add a record in tblDeadUnits to remove cargo"))
-													end		
-													tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = true}												
-												end	
-											end									
+													addDead(unit.unitId, true, false)
+												end
+											end
 										else
 											if DSMC_debugProcessDetail == true then
 												env.info(("EMBD.sendUnitsData static object excluded"))
-											end	
-										end		
+											end
+										end
 
 									else
-
-										local uName 		= unit.name
+										local uName = unit.name
 										if uName then
-											
-											-- check excluded
-											local exclude = false
-											if string.find(uName, ExclusionTag) then
-												exclude = true
-											end
-											if exclude == false then
-
-												local curUnit 		= Unit.getByName(uName)
-												
-												if curUnit then
-													curUnitPos 		= curUnit:getPosition().p
-													curUnitCarrier	= curUnit:hasAttribute("Aircraft Carriers")
-													if curUnitPos then
-														tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = curUnitCarrier}
-														if DSMC_debugProcessDetail == true then
-															--env.info(("EMBD.sendUnitsData add a record in tblUnitsUpdate, unit id " .. tostring(unit.unitId) ))
-														end	
-
-														for dId, dData in pairs(tblDeadUnits) do
-															if dData.unitId == unit.unitId then
-																if DSMC_debugProcessDetail == true then
-																	--env.info(("EMBD.sendUnitsData unit was recorded death, removing from table, unit id " .. tostring(unit.unitId) ))
-																end
-																table.remove(tblDeadUnits, dId)
-																--tblDeadUnits[dId] = nil
-															end
-														end
-
-			
-													else
-														--if DSMC_debugProcessDetail == true then
-														--	env.info(("EMBD.sendUnitsData can't find the unit position, assuming dead as infantry to prevent spawning wreckage!"))
-														--end		
-														--tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = true}
-
-														if DSMC_debugProcessDetail == true then
-															--env.info(("EMBD.sendUnitsData can't find the unit position, assuming dead due to ed dead tracking, unit id " .. tostring(unit.unitId)))
-														end	
-
-														-- check if already there, registered with a standard kill or death
-														local proceed = true
-														for dId, dData in pairs(tblDeadUnits) do 
-															if dData.unitId == unit.unitId then
-																if DSMC_debugProcessDetail == true then
-																	--env.info(("EMBD.sendUnitsData unit identified as already in the table due to death event, unit id " .. tostring(unit.unitId)))
-																end
-																proceed = false
-															end
-														end
-
-														if proceed == true then
-															tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = false}
-														end
-													end
+											if not string.find(uName, ExclusionTag) then
+												local curUnit = Unit.getByName(uName)
+												local curUnitPos = curUnit and curUnit:getPosition().p
+												if curUnitPos then
+													local curUnitCarrier = curUnit:hasAttribute("Aircraft Carriers")
+													tblUnitsUpdate[#tblUnitsUpdate + 1] = {unitId = unit.unitId, x = curUnitPos.x, y = curUnitPos.y, z = curUnitPos.z, aircraft = false, carrier = curUnitCarrier}
+													markAlive(unit.unitId)
 												else
-
-													if DSMC_debugProcessDetail == true then
-														--env.info(("EMBD.sendUnitsData can't find the unit, assuming dead due to ed dead tracking, unit id " .. tostring(unit.unitId)))
-													end	
-
-													-- check if already there, registered with a standard kill or death
-													local proceed = true
-													for dId, dData in pairs(tblDeadUnits) do 
-														if dData.unitId == unit.unitId then
-															if DSMC_debugProcessDetail == true then
-																--env.info(("EMBD.sendUnitsData unit identified as already in the table due to death event, unit id " .. tostring(unit.unitId)))
-															end
-															proceed = false
-														end
-													end
-
-													if proceed == true then
-														tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(unit.unitId), unitInfantry = false}
-													end
+													-- missing unit or position: assume dead due to ED dead tracking
+													addDead(unit.unitId, false, true)
 												end
 											else
 												if DSMC_debugProcessDetail == true then
@@ -593,10 +516,28 @@ function EMBD.sendUnitsData(missionEnv)
 			end
 		end
 	end
+
+	-- remove from the dead table any unit that turned out to be alive (single pass, keeps order)
+	if aliveFound then
+		local keys = {}
+		for k in pairs(tblDeadUnits) do
+			keys[#keys + 1] = k
+		end
+		table.sort(keys)
+		local compacted = {}
+		for _, k in ipairs(keys) do
+			local dData = tblDeadUnits[k]
+			if not (dData.unitId and aliveIds[tonumber(dData.unitId)]) then
+				compacted[#compacted + 1] = dData
+			end
+		end
+		tblDeadUnits = compacted
+	end
+
 	if DSMC_debugProcessDetail == true then
 		env.info(("EMBD.sendUnitsData ok"))
-	end		
-end	
+	end
+end
 
 function EMBD.changeWarehouseCoalition(missionEnv)
 	if DSMC_debugProcessDetail == true then
@@ -630,8 +571,7 @@ function EMBD.changeWarehouseCoalition(missionEnv)
 
 													local t_coa = {red = false, blue = false, neutral = false}
 													local o_ctry = nil
-													local _search = function(_obj)
-														pcall(function()
+													local _search_body = function(_obj) -- defined once, not a new closure per found object
 															if _obj ~= nil then
 																local o_coa = _obj:getCoalition()
 																o_ctry = _obj:getCountry()
@@ -643,7 +583,9 @@ function EMBD.changeWarehouseCoalition(missionEnv)
 																	t_coa["blue"] = true
 																end
 															end
-														end)
+													end
+													local _search = function(_obj)
+														pcall(_search_body, _obj)
 													end
 												
 													world.searchObjects(Object.Category.UNIT, _volume, _search)	
@@ -711,6 +653,22 @@ end
 
 function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)	
 	if tblSpawned then
+		-- names of the groups already in the mission file, built once instead of once per spawned group
+		local missionGroupNames = {}
+		for coalitionID,coalition in pairs(missionEnv["coalition"]) do
+			for countryID,country in pairs(coalition["country"]) do
+				for attrID,attr in pairs(country) do
+					if (type(attr)=="table") and attr["group"] then
+						for groupID,group in pairs(attr["group"]) do
+							if group and group.name then
+								missionGroupNames[group.name] = true
+							end
+						end
+					end
+				end
+			end
+		end
+
 		for id, idData in pairs(tblSpawned) do	
 
 			if DSMC_debugProcessDetail == true then
@@ -719,23 +677,11 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 
 			-- verify existing
 			local proceed = true
-			for coalitionID,coalition in pairs(missionEnv["coalition"]) do
-				for countryID,country in pairs(coalition["country"]) do
-					for attrID,attr in pairs(country) do
-						if (type(attr)=="table") then
-							for groupID,group in pairs(attr["group"]) do
-								if (group) then
-									if group.name == idData.gName then
-										proceed = false
-										tblSpawned[id] = nil
-										if DSMC_debugProcessDetail == true then
-											env.info(("EMBD.updateSpawnedPosition group already existing, skipping"))
-										end	
-									end
-								end
-							end
-						end
-					end
+			if idData.gName and missionGroupNames[idData.gName] then
+				proceed = false
+				tblSpawned[id] = nil
+				if DSMC_debugProcessDetail == true then
+					env.info(("EMBD.updateSpawnedPosition group already existing, skipping"))
 				end
 			end
 
@@ -792,16 +738,16 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 										local unitHdg	= EMBD.getHeading(object, true)	
 										uData.uHdg = unitHdg
 									end
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition udata updated")) end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
-									env.info(("EMBD.updateSpawnedPosition static dead, removed"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition static dead, removed")) end
 								end
 							else
 								tblSpawned[id] = nil
 								--idData.gStaticAlive = false
-								env.info(("EMBD.updateSpawnedPosition static missing, removed"))					
+								if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition static missing, removed")) end
 							end
 							if DSMC_debugProcessDetail == true then
 								env.info(("EMBD.updateSpawnedPosition static check complete"))
@@ -817,16 +763,16 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 								if object:getLife() > 1 then
 									local unitPos  	= object:getPosition().p					
 									uData.uPos = unitPos
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition udata updated")) end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
-									env.info(("EMBD.updateSpawnedPosition airbase dead, removed"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition airbase dead, removed")) end
 								end
 							else
 								tblSpawned[id] = nil
 								--idData.gStaticAlive = false
-								env.info(("EMBD.updateSpawnedPosition airbase missing, removed"))					
+								if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition airbase missing, removed")) end
 							end
 							if DSMC_debugProcessDetail == true then
 								env.info(("EMBD.updateSpawnedPosition airbase check complete"))
@@ -846,18 +792,18 @@ function EMBD.updateSpawnedPosition(tblSpawned, missionEnv)
 								if object:getLife() > 1 then
 									local unitPos  	= object:getPosition().p					
 									uData.uPos = unitPos
-									env.info(("EMBD.updateSpawnedPosition udata updated"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition udata updated")) end
 								else
 									tblSpawned[id] = nil
 									--idData.gStaticAlive = false
-									env.info(("EMBD.updateSpawnedPosition cargo dead, removed"))
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition cargo dead, removed")) end
 								end
 							else
 								if id then
 									tblSpawned[id] = nil
 									--table.remove(tblSpawned, id) -- modified from "tonumber(id)"
 									idData.gStaticAlive = false
-									env.info(("EMBD.updateSpawnedPosition cargo missing, removed"))	
+									if DSMC_debugProcessDetail == true then env.info(("EMBD.updateSpawnedPosition cargo missing, removed")) end
 									--tblDeadUnits[#tblDeadUnits + 1] = {unitId = tonumber(uData.uID), coalitionID = idData.gCoalition, countryID = idData.gCountry, staticTable = nil, objCategory = idData.gCat, objTypeName = uData.uType}
 								end
 							end
@@ -879,64 +825,47 @@ function EMBD.getOnGroundAcf()
 
 	tblUncontrolledAcf = {}
 
+	-- airbases and their positions read once, of every coalition: an aircraft parked on a ship or a base of
+	-- another coalition (e.g. the neutral Hornets on the Cyprus r05 carrier, whose warehouse is blue) must still be put back in that warehouse,
+	-- or each save loses the parked aircraft from the stock (6 Hornets per save on Cyprus r05)
+	local abList = {}
+	local abs = world.getAirbases()
+	if abs then
+		for _, aData in pairs(abs) do
+			if aData and aData:isExist() then
+				abList[#abList+1] = {ab = aData, p = Airbase.getPoint(aData)}
+			end
+		end
+	end
+
 	for i=0, 2 do -- neutrals too: their parked aircraft also leave the base warehouse at mission start
-		local p = coalition.getGroups(i, 0)
-		for _, pData in pairs(p) do
-			for _, uData in pairs( pData:getUnits() ) do
-				local ctrl = uData:inAir()
-				if not ctrl then
 
-					local distMax = 10000
-					local ab = nil
-					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
-					if abs and #abs > 0 then
-						for aId, aData in pairs(abs) do
-							local abs_p = Airbase.getPoint(aData)
-							local d = getDist(abs_p, uData:getPoint())
+		local function checkGroups(groups)
+			for _, gData in pairs(groups) do
+				for _, uData in pairs( gData:getUnits() ) do
+					if not uData:inAir() then
+						local uPoint = uData:getPoint()
+						local distMax = 10000
+						local ab = nil
+						for _, abData in ipairs(abList) do
+							local d = getDist(abData.p, uPoint)
 							if d and d < distMax then
 								distMax = d
-								ab = aData
+								ab = abData.ab
 							end
 						end
-					end
 
-					if ab then
-						local wh = ab:getWarehouse()
-						--tblAircraftInFlightFix[#tblAircraftInFlightFix+1] = {id = uData:getID(), u = uData, p = ab, w = wh}	
-						tblUncontrolledAcf[#tblUncontrolledAcf+1] = {id = uData:getID(), u = uData, p = ab, w = wh}
+						if ab then
+							local wh = ab:getWarehouse()
+							tblUncontrolledAcf[#tblUncontrolledAcf+1] = {id = uData:getID(), u = uData, p = ab, w = wh}
+						end
 					end
 				end
 			end
 		end
 
-		local h = coalition.getGroups(i, 1)
-		for _, hData in pairs(h) do
-			for _, uData in pairs( hData:getUnits() ) do
-				local ctrl = uData:inAir()
-				if not ctrl then
-
-					local distMax = 10000
-					local ab = nil
-					local abs = world.getAirbases() -- any coalition: aircraft parked on a neutral carrier or base must be put back in that warehouse
-					if abs and #abs > 0 then
-						for aId, aData in pairs(abs) do
-							local abs_p = Airbase.getPoint(aData)
-							local d = getDist(abs_p, uData:getPoint())
-							if d and d < distMax then
-								distMax = d
-								ab = aData
-							end
-						end
-					end
-
-					if ab then
-						local wh = ab:getWarehouse()
-						--tblAircraftInFlightFix[#tblAircraftInFlightFix+1] = {id = uData:getID(), u = uData, p = ab, w = wh}	
-						tblUncontrolledAcf[#tblUncontrolledAcf+1] = {id = uData:getID(), u = uData, p = ab, w = wh}
-					end
-				end
-			end
-		end
+		checkGroups(coalition.getGroups(i, 0)) -- planes
+		checkGroups(coalition.getGroups(i, 1)) -- helicopters
 	end
 end
 
@@ -958,7 +887,9 @@ function EMBD.getWarehouses()
 	end
 
 	-- from wh table
+	if DSMC_debugProcessDetail == true then env.info(("EMBD.aliveAcfWhAdder, started")) end
 	EMBD.aliveAcfWhAdder()
+	if DSMC_debugProcessDetail == true then env.info(("EMBD.aliveAcfWhAdder, done")) end
 	
 	for Aid, Adata in pairs(wh_Table) do
 		if Adata and Adata:isExist() == true then
@@ -1010,7 +941,7 @@ function EMBD.aliveAcfWhAdder()
 		if unit:isExist() then
 			local t = unit:getTypeName()
 			local place = fData.p
-			env.info(("EMBD.aliveAcfWhFixer, adding 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			if DSMC_debugProcessDetail == true then env.info(("EMBD.aliveAcfWhFixer, adding 1 " .. tostring(t) .. " to " .. tostring(place:getName()))) end
 			fData.w:addItem(t, 1)
 		end
 	end
@@ -1022,7 +953,7 @@ function EMBD.aliveAcfWhSubber()
 		if unit:isExist() then
 			local t = unit:getTypeName()
 			local place = fData.p
-			env.info(("EMBD.aliveAcfWhFixer, removing 1 " .. tostring(t) .. " to " .. tostring(place:getName())))
+			if DSMC_debugProcessDetail == true then env.info(("EMBD.aliveAcfWhFixer, removing 1 " .. tostring(t) .. " to " .. tostring(place:getName()))) end
 			fData.w:removeItem(t, 1)
 		end
 	end
@@ -1054,12 +985,10 @@ EMBD.oncallworkflow = function(sanivar, recall)
 		cur_Stack = 0.5 -- start point
 
 
-		EMBD.getAptInfo()
-		EMBD.sendUnitsData(env.mission)
-		EMBD.changeWarehouseCoalition(env.mission)
-		EMBD.updateSpawnedPosition(tblSpawned, env.mission)
-		EMBD.getWarehouses()
-		EMBD.getFlags()
+		if EMBD.saveCollecting == true then
+			env.info(("EMBD.oncallworkflow a save is already collecting data, request skipped"))
+			return
+		end
 		
 		
 		local function funcAirbases()
@@ -1106,37 +1035,73 @@ EMBD.oncallworkflow = function(sanivar, recall)
 			trigger.action.outText("DSMC saved campaign informations", 10)
 		end					
 		
-		timer.scheduleFunction(funcAirbases, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack
-		timer.scheduleFunction(funcDeadUnits, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack
-		timer.scheduleFunction(funcDeadScenObj, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack
-		timer.scheduleFunction(funcUnitsUpdate, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack
-		timer.scheduleFunction(funcSpawned, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack
-		timer.scheduleFunction(funcConquer, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack	
-		timer.scheduleFunction(funcStaticChange, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack	
-		timer.scheduleFunction(funcWarehouseTrack, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack	
-		timer.scheduleFunction(funcFlagsTrack, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack	
-		timer.scheduleFunction(funcCoaChangeTrack, {}, timer.getTime() + cur_Stack)
-		cur_Stack = cur_Stack + prt_stack			
+		-- file writes, scheduled one every prt_stack seconds once data collection is complete
+		local function scheduleWrites()
+			timer.scheduleFunction(funcAirbases, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack
+			timer.scheduleFunction(funcDeadUnits, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack
+			timer.scheduleFunction(funcDeadScenObj, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack
+			timer.scheduleFunction(funcUnitsUpdate, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack
+			timer.scheduleFunction(funcSpawned, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack
+			timer.scheduleFunction(funcConquer, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack	
+			timer.scheduleFunction(funcStaticChange, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack	
+			timer.scheduleFunction(funcWarehouseTrack, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack	
+			timer.scheduleFunction(funcFlagsTrack, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack	
+			timer.scheduleFunction(funcCoaChangeTrack, {}, timer.getTime() + cur_Stack)
+			cur_Stack = cur_Stack + prt_stack			
 	
+			if recall == "recall" then
+				timer.scheduleFunction(saveProcess, {}, timer.getTime() + cur_Stack)
+			end
+		
+			if DSMC_debugProcessDetail == true then
+				env.info(("EMBD.oncallworkflow (desan) scheduled files saving"))
+			end
+			cur_Stack = 0.5
+		end
+
 		if recall == "recall" then
 			trigger.action.outText("DSMC info message: DSMC is saving the mission progress. It can take a while, don't force DCS to stop", 20)
-			timer.scheduleFunction(saveProcess, {}, timer.getTime() + cur_Stack)
 		end
-		
-		if DSMC_debugProcessDetail == true then
-			env.info(("EMBD.oncallworkflow (desan) scheduled files saving"))
-		end	
 
-		cur_Stack = 0.5	
+		-- data collection, one step per frame-ish (0.1 s) instead of all in the same frame, to avoid a stutter
+		local collectSteps = {
+			function() EMBD.getAptInfo() end,
+			function() EMBD.sendUnitsData(env.mission) end,
+			function() EMBD.changeWarehouseCoalition(env.mission) end,
+			function() EMBD.updateSpawnedPosition(tblSpawned, env.mission) end,
+			function() EMBD.getWarehouses() end,
+			function() EMBD.getFlags() end,
+		}
+		local stepIndex = 0
+		local function runNextStep()
+			stepIndex = stepIndex + 1
+			local step = collectSteps[stepIndex]
+			if step then
+				local ok, err = pcall(step)
+				if not ok then
+					-- same outcome as before (no files written for this save), but the lock is released
+					EMBD.saveCollecting = false
+					env.info(("EMBD.oncallworkflow collection step " .. tostring(stepIndex) .. " failed, save aborted: " .. tostring(err)))
+					return
+				end
+				timer.scheduleFunction(runNextStep, {}, timer.getTime() + 0.1)
+			else
+				EMBD.saveCollecting = false
+				scheduleWrites()
+			end
+		end
+		EMBD.saveCollecting = true
+		runNextStep()
+
 	else
 		if recall == "recall" then
 			trigger.action.outText("DSMC info message: DSMC does not have writing permission, check manual: if not sufficient, report on discord", 20)
@@ -1207,6 +1172,42 @@ end
 
 --### EVENT HANDLERS
 
+-- single dispatcher: DCS calls one handler per event instead of one per EMBD handler,
+-- and each handler only receives the event ids it actually uses
+EMBD.eventRoutes = {}
+EMBD.eventDispatcher = {}
+local eventDispatcherAdded = false
+function EMBD.eventDispatcher:onEvent(event)
+	local list = EMBD.eventRoutes[event.id]
+	if list then
+		for i = 1, #list do
+			local h = list[i]
+			local ok, err = pcall(h.onEvent, h, event) -- one failing handler must not stop the others
+			if not ok then
+				env.info(("EMBD event handler error, event " .. tostring(event.id) .. ": " .. tostring(err)))
+			end
+		end
+	end
+end
+
+function EMBD.routeEvent(handler, ...)
+	for _, eventName in ipairs({...}) do
+		local id = world.event[eventName]
+		if id then
+			local list = EMBD.eventRoutes[id] or {}
+			list[#list+1] = handler
+			EMBD.eventRoutes[id] = list
+		end
+	end
+	if not eventDispatcherAdded then
+		world.addEventHandler(EMBD.eventDispatcher)
+		eventDispatcherAdded = true
+	end
+end
+
+local deadScenIndex = {}
+local deadScenIndexFor = nil
+
 EMBD.deathRecorder = {}
 function EMBD.deathRecorder:onEvent(event)
 
@@ -1215,7 +1216,7 @@ function EMBD.deathRecorder:onEvent(event)
 			local SOcategory 	= pcallGetCategory(event.initiator)
 			local SOpos 		= event.initiator:getPosition().p
 			local SOtypeName	= event.initiator:getTypeName()	
-			env.info(("EMBD.deathRecorder death event "))
+			if DSMC_debugProcessDetail == true then env.info(("EMBD.deathRecorder death event ")) end
 
 			if SOcategory and SOpos and SOtypeName then
 				if type(SOcategory) == "number" and type(SOpos) == "table" and type(SOtypeName) == "string" then
@@ -1227,12 +1228,18 @@ function EMBD.deathRecorder:onEvent(event)
 							env.info(("EMBD.deathRecorder death event category 5, map object"))		
 						end		
 						
-						local exist = false
-						for _, deadData in pairs(tblDeadScenObj) do 
-							if tostring(deadData.objId) == tostring(event.initiator:getName()) then
-								env.info(("EMBD.deathRecorder death event category 5, skipped cause already there"))
-								exist = true
+						-- name index of recorded scenery deaths, rebuilt only if tblDeadScenObj is replaced
+						if deadScenIndexFor ~= tblDeadScenObj then
+							deadScenIndex = {}
+							for _, deadData in pairs(tblDeadScenObj) do
+								deadScenIndex[tostring(deadData.objId)] = true
 							end
+							deadScenIndexFor = tblDeadScenObj
+						end
+						local objName = tostring(event.initiator:getName())
+						local exist = deadScenIndex[objName] == true
+						if exist and DSMC_debugProcessDetail == true then
+							env.info(("EMBD.deathRecorder death event category 5, skipped cause already there"))
 						end
 						if exist == false then
 							local Objdesc = event.initiator:getDesc()
@@ -1250,7 +1257,8 @@ function EMBD.deathRecorder:onEvent(event)
 									end
 								end
 
-								tblDeadScenObj[#tblDeadScenObj + 1] = {id = mapObj_deathcounter, x = SOpos.x, y = SOpos.z, objId = event.initiator:getName(), SOdesc = Objdesc, deathDay = dayValue} 
+								tblDeadScenObj[#tblDeadScenObj + 1] = {id = mapObj_deathcounter, x = SOpos.x, y = SOpos.z, objId = event.initiator:getName(), SOdesc = Objdesc, deathDay = dayValue}
+								deadScenIndex[objName] = true
 							end
 						end
 
@@ -1261,7 +1269,7 @@ function EMBD.deathRecorder:onEvent(event)
 						local objCountry		= nil
 						if DSMC_debugProcessDetail == true then
 							env.info(("EMBD.deathRecorder death event category 3, static object"))	
-							env.info(("EMBD.deathRecorder Objdesc: " .. tostring(ObjdescCat)))
+							if DSMC_debugProcessDetail == true then env.info(("EMBD.deathRecorder Objdesc: " .. tostring(ObjdescCat))) end
 							env.info(("EMBD.deathRecorder SOtypeName: " .. tostring(SOtypeName)))
 
 
@@ -1559,7 +1567,7 @@ end
 EMBD.collectSpawned = {} 
 function EMBD.collectSpawned:onEvent(event)
 	if event.id == world.event.S_EVENT_BIRTH and timer.getTime0() < timer.getAbsTime() then
-		env.info(("EMBD.collectSpawned started"))
+		if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned started")) end
 		
 		local uName = event.initiator:getName()
 
@@ -1575,12 +1583,12 @@ function EMBD.collectSpawned:onEvent(event)
 			if catRef == 1 then -- unit
 				if event.initiator:hasAttribute("Air") == false then
 					if not Unit.getPlayerName(event.initiator) then					
-						env.info(("EMBD.collectSpawned unit, non-player"))
+						if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned unit, non-player")) end
 						local ei_gName = Unit.getGroup(event.initiator):getName()
 
 						if ei_gName and type(ei_gName) == "string" then
 							if string.find(ei_gName, "Downed Pilot") or string.find(string.lower(ei_gName), "dsmc_resupply_") then --  or string.find(ei_gName, ExclusionTag) -- or string.find(string.lower(ei_gName), "dropped") or string.find(string.lower(ei_gName), "Dropped") 
-								env.info(("EMBD.collectSpawned unit is a downed pilot, a dropped troop or an excluded unit, skipping: " .. tostring(ei_gName)))
+								if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned unit is a downed pilot, a dropped troop or an excluded unit, skipping: " .. tostring(ei_gName))) end
 								return
 							end
 						end
@@ -1595,7 +1603,7 @@ function EMBD.collectSpawned:onEvent(event)
 						DSMC_baseGcounter = DSMC_baseGcounter + 1
 						local ei_ID = DSMC_baseGcounter -- ei:getID()
 						local ei_Altitude = land.getHeight({x = ei_pos.x, y = ei_pos.z})
-						env.info(("EMBD.collectSpawned unit data collected"))
+						if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned unit data collected")) end
 
 						if ei_unitTableSource and #ei_unitTableSource > 0 then
 							for _id, _eiUnitData in pairs(ei_unitTableSource) do
@@ -1614,23 +1622,23 @@ function EMBD.collectSpawned:onEvent(event)
 								end
 							end
 						end
-						env.info(("EMBD.collectSpawned units data collected"))
+						if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned units data collected")) end
 						if #ei_unitTable > 0 then
 							if ei and not tblSpawned[ei_gName] then
 								tblSpawnedcounter = tblSpawnedcounter + 1
 								tblSpawned[ei_gName] = {gID = tonumber(ei_ID), gCat = catRef, gAlt= ei_Altitude, gName = ei_gName, gCoalition = ei_coalition, gCountry = ei_country, gType = "vehicle", gCounter = tblSpawnedcounter, gTable = ei, gPos = ei_pos, gUnits = ei_unitTable, gStaticAlive = true}
-								env.info(("EMBD.collectSpawned data added to tblSpawned"))
+								if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned data added to tblSpawned")) end
 							end
 						end
 						
 					end
 
 				else
-					env.info(("EMBD.collectSpawned unit is a flying thing, removed"))
+					if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned unit is a flying thing, removed")) end
 				end
 
 			elseif catRef == 4 then -- FARP
-				env.info(("EMBD.collectSpawned FARP"))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned FARP")) end
 				local _eiUnitData = event.initiator
 				local ei_gName = Airbase.getName(event.initiator)
 
@@ -1643,7 +1651,7 @@ function EMBD.collectSpawned:onEvent(event)
 				local ei_Altitude = land.getHeight({x = ei_pos.x, y = ei_pos.z})
 				DSMC_baseGcounter = DSMC_baseGcounter + 1
 				local ei_ID = DSMC_baseGcounter -- ei:getID()
-				env.info(("EMBD.collectSpawned FARP data collected, ei_gName: " .. tostring(ei_gName)))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned FARP data collected, ei_gName: " .. tostring(ei_gName))) end
 				
 				if ei_gName then
 					ei_unitTable[#ei_unitTable+1] = {uID = tonumber(_eiUnitData:getID()), uName = _eiUnitData:getName(), uPos = _eiUnitData:getPosition().p, uType = _eiUnitData:getTypeName(), uDesc = _eiUnitData:getDesc(), uAlive = true}
@@ -1651,12 +1659,12 @@ function EMBD.collectSpawned:onEvent(event)
 
 				if ei and not tblSpawned[ei_gName] then
 					tblSpawnedcounter = tblSpawnedcounter + 1
-					env.info(("EMBD.collectSpawned airbase_farp added"))
+					if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned airbase_farp added")) end
 					tblSpawned[ei_gName] = {gID = tonumber(ei_ID), gCat = catRef, gAlt= ei_Altitude, gName = ei_gName, gCoalition = ei_coalition, gCountry = ei_country, gType = "static", gCounter = tblSpawnedcounter, gTable = ei, gPos = ei_pos, gUnits = ei_unitTable, gStaticAlive = true}
 				end
 
 			elseif catRef == 6 then -- cargo
-				env.info(("EMBD.collectSpawned cargo"))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned cargo")) end
 				local _eiUnitData = event.initiator
 				local ei_gName = StaticObject.getName(event.initiator)
 
@@ -1671,20 +1679,20 @@ function EMBD.collectSpawned:onEvent(event)
 				local ei_ID = DSMC_baseGcounter -- ei:getID()
 				local ei_Weight = event.initiator:getCargoWeight()
 
-				env.info(("EMBD.collectSpawned static, ei_gName " .. tostring(ei_gName)))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned static, ei_gName " .. tostring(ei_gName))) end
 				
 				if ei_gName then
 					ei_unitTable[#ei_unitTable+1] = {uID = tonumber(_eiUnitData:getID()), uName = _eiUnitData:getName(), uPos = _eiUnitData:getPosition().p, uType = _eiUnitData:getTypeName(), uDesc = _eiUnitData:getDesc(), uAlive = true, uWeight = ei_Weight}
 				end
 
 				if ei and not tblSpawned[ei_gName] then
-					env.info(("EMBD.collectSpawned static, adding " .. tostring(ei_gName) .. " to the tblSpawned table"))
+					if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned static, adding " .. tostring(ei_gName) .. " to the tblSpawned table")) end
 					tblSpawnedcounter = tblSpawnedcounter + 1
 					tblSpawned[ei_gName] = {gID = tonumber(ei_ID), gCat = catRef, gAlt= ei_Altitude, gName = ei_gName, gCoalition = ei_coalition, gCountry = ei_country, gType = "static", gCounter = tblSpawnedcounter, gTable = ei, gPos = ei_pos, gUnits = ei_unitTable, gStaticAlive = true}					
 				end		
 				
 			elseif catRef == 3 then -- static
-				env.info(("EMBD.collectSpawned static"))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned static")) end
 				local _eiUnitData = event.initiator
 				local ei_gName = StaticObject.getName(event.initiator)
 
@@ -1697,7 +1705,7 @@ function EMBD.collectSpawned:onEvent(event)
 					local ei_country = event.initiator:getCountry()
 					DSMC_baseGcounter = DSMC_baseGcounter + 1
 					local ei_ID = DSMC_baseGcounter -- ei:getID()
-					env.info(("EMBD.collectSpawned static data collected, ei_gName: " .. tostring(ei_gName)))
+					if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned static data collected, ei_gName: " .. tostring(ei_gName))) end
 					
 					if ei_gName then
 
@@ -1709,12 +1717,12 @@ function EMBD.collectSpawned:onEvent(event)
 
 					if ei and not tblSpawned[ei_gName] then
 						tblSpawnedcounter = tblSpawnedcounter + 1
-						env.info(("EMBD.collectSpawned static added"))
+						if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned static added")) end
 						tblSpawned[ei_gName] = {gID = tonumber(ei_ID), gCat = catRef, gAlt= ei_Altitude, gName = ei_gName, gCoalition = ei_coalition, gCountry = ei_country, gType = "static", gCounter = tblSpawnedcounter, gTable = ei, gPos = ei_pos, gUnits = ei_unitTable, gStaticAlive = true}			
 					end
 				end
 			else
-				env.info(("EMBD.collectSpawned can't add object, category not found: " .. tostring(catRef)))
+				if DSMC_debugProcessDetail == true then env.info(("EMBD.collectSpawned can't add object, category not found: " .. tostring(catRef))) end
 
 			end
 		end
@@ -1740,7 +1748,7 @@ end
 EMBD.airDeathFixRecorder = {}
 function EMBD.airDeathFixRecorder:onEvent(event)
 	if event.id == world.event.S_EVENT_TAKEOFF then
-		env.info(("EMBD.airDeathFixRecorder started"))
+		if DSMC_debugProcessDetail == true then env.info(("EMBD.airDeathFixRecorder started")) end
 		
 		local unit = event.initiator
 		local place = event.place
@@ -1925,15 +1933,16 @@ local checkOptions = function()
 
 	if DSMC_code == "DSMC" then
 		
-		world.addEventHandler(EMBD.deathRecorder)
-		world.addEventHandler(EMBD.coaChangeEventRecorder)
-		world.addEventHandler(EMBD.systemFail)	
-		world.addEventHandler(EMBD.baseCapture)	
-		world.addEventHandler(EMBD.collectSpawned)
-		world.addEventHandler(EMBD.sceneryDestroyRefresh)
-		world.addEventHandler(EMBD.airDeathFixRecorder)
+		EMBD.routeEvent(EMBD.deathRecorder, "S_EVENT_UNIT_LOST", "S_EVENT_CRASH")
+		EMBD.routeEvent(EMBD.coaChangeEventRecorder, "S_EVENT_KILL")
+		EMBD.routeEvent(EMBD.systemFail, "S_EVENT_HUMAN_FAILURE")
+		EMBD.routeEvent(EMBD.baseCapture, "S_EVENT_BASE_CAPTURED")
+		EMBD.routeEvent(EMBD.collectSpawned, "S_EVENT_BIRTH")
+		EMBD.routeEvent(EMBD.sceneryDestroyRefresh, "S_EVENT_MISSION_START")
+		EMBD.routeEvent(EMBD.airDeathFixRecorder, "S_EVENT_TAKEOFF")
+		EMBD.routeEvent(EMBD.airDeathFixRecorder, "S_EVENT_LAND")
 
-		world.addEventHandler(EMBD.fuelTest)
+		EMBD.routeEvent(EMBD.fuelTest, "S_EVENT_BIRTH") -- after collectSpawned, as before
 		EMBD.setDestroyedObjectAtStart()
 		EMBD.getAptInfo(true)
 
@@ -2227,7 +2236,7 @@ EMBD.scheduleCTLDsupport = function()
 					end
 				end
 			end
-			world.addEventHandler(EMBD.AddHeloOnBirth)	
+			EMBD.routeEvent(EMBD.AddHeloOnBirth, "S_EVENT_BIRTH")	
 
 			EMBD.AddVehicleOnBirth = {}
 			function EMBD.AddVehicleOnBirth:onEvent(event)	
@@ -2249,7 +2258,7 @@ EMBD.scheduleCTLDsupport = function()
 					end
 				end
 			end
-			world.addEventHandler(EMBD.AddVehicleOnBirth)	
+			EMBD.routeEvent(EMBD.AddVehicleOnBirth, "S_EVENT_BIRTH")	
 
 			EMBD.AddInfantriesOnBirth = {}
 			function EMBD.AddInfantriesOnBirth:onEvent(event)	
@@ -2307,7 +2316,7 @@ EMBD.scheduleCTLDsupport = function()
 					end					
 				end
 			end
-			world.addEventHandler(EMBD.AddInfantriesOnBirth)
+			EMBD.routeEvent(EMBD.AddInfantriesOnBirth, "S_EVENT_BIRTH")
 
 		end
 	end
