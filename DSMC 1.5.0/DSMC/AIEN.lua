@@ -15601,7 +15601,7 @@ local function event_hit(unit, shooter, weapon) -- this functions run eacht time
                         trigger.action.groupStopMoving(group)
 
                         -- suppression part
-                        if AIEN.config.suppression == true and armoured then
+                        if AIEN.config.suppression == true and not armoured then
                             local suppressEffects = false
                             if shooter:hasAttribute("Air") or shooter:hasAttribute("Ships") or shooter:hasAttribute("Indirect fire") then
                                 suppressEffects = true
