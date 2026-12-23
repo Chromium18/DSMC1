@@ -168,8 +168,8 @@ end
 local ModuleName  						= "AIEN"
 local MainVersion 						= "1"
 local SubVersion 						= "5"
-local Build 							= "0202"
-local Date								= "2026.12.19"
+local Build 							= "0204"
+local Date								= "2026.12.23"
 
 --## LOCAL LOW LEVEL VARIABLES
 
@@ -10104,6 +10104,110 @@ local function groupRoadOnly(group)
     return false
 end
 
+-- ME ROUTE PROGRESS: remembers which Mission Editor waypoint each group is heading to, in route order,
+-- so that after a reaction the group resumes the right leg even when the route loops or crosses itself
+local meTrack = {}              -- [groupId] = {points, nextWp, last, off}, or false when the group has no usable ME route
+local meTrackPollTime = 10      -- seconds between two checks
+local meTrackStarted = false
+local meTrackRadius = 150       -- meters, a waypoint is reached when the group passes within this distance
+
+local function getMeTrack(gId)
+    local t = meTrack[gId]
+    if t == nil then
+        local g = getMissionVehicleGroup(gId)
+        local points = g and g.route and g.route.points
+        t = false
+        if points and #points > 1 then
+            t = {points = points, nextWp = 2, last = nil, off = false} -- the first waypoint is the spawn point
+        end
+        meTrack[gId] = t
+    end
+    return t
+end
+
+local function wpXY(p)
+    if p.point then
+        return p.point.x, p.point.y
+    end
+    return p.x, p.y
+end
+
+-- unconditional "Switch Waypoint" action of a waypoint: returns its target and its position in the task list
+local function wpSwitch(p, count)
+    local tasks = p.task and p.task.params and p.task.params.tasks
+    for i, tsk in pairs(tasks or {}) do
+        local action = tsk.id == "WrappedAction" and tsk.enabled ~= false and tsk.params and tsk.params.action
+        if action and action.id == "SwitchWaypoint" and action.params and (not tsk.condition or next(tsk.condition) == nil) then
+            local to = tonumber(action.params.goToWaypointIndex)
+            if to and to >= 1 and to <= count then
+                return to, i
+            end
+        end
+    end
+end
+
+local function meTrackUpdate(t, x, y)
+    local lx, ly = x, y
+    if t.last then
+        lx, ly = t.last.x, t.last.y
+    end
+    t.last = {x = x, y = y}
+    local mx, my = x - lx, y - ly
+    local moved = math.sqrt(mx*mx + my*my)
+
+    for _ = 1, #t.points do
+        local wx, wy = wpXY(t.points[t.nextWp])
+        local nextWp = wpSwitch(t.points[t.nextWp], #t.points) or math.min(t.nextWp + 1, #t.points)
+        if not wx or not wy or nextWp == t.nextWp then
+            return
+        end
+
+        -- distance between the waypoint and the path covered since the last check
+        local sx, sy = x - lx, y - ly
+        local len2 = sx*sx + sy*sy
+        local k = 0
+        if len2 > 0 then
+            k = math.max(0, math.min(1, ((wx - lx)*sx + (wy - ly)*sy)/len2))
+        end
+        local dx, dy = lx + sx*k - wx, ly + sy*k - wy
+        local reached = dx*dx + dy*dy <= meTrackRadius^2
+        if reached then
+            lx, ly = lx + sx*k, ly + sy*k -- the following waypoint can only be reached from here on
+        else
+            -- waypoint missed (i.e. not reachable): the group is already travelling along the following leg
+            local nx, ny = wpXY(t.points[nextWp])
+            if nx and ny and moved > 20 then
+                local ex, ey = nx - wx, ny - wy
+                local leg = math.sqrt(ex*ex + ey*ey)
+                if leg > 0 then
+                    local along = ((x - wx)*ex + (y - wy)*ey)/leg
+                    local side = math.abs((x - wx)*ey - (y - wy)*ex)/leg
+                    reached = along > 0 and along <= leg and side <= meTrackRadius and (mx*ex + my*ey)/(leg*moved) > 0.7
+                end
+            end
+        end
+        if not reached then
+            return
+        end
+        t.nextWp = nextWp
+    end
+end
+
+local function meTrackCycle()
+    for gId, gData in pairs(groundgroupsDb) do
+        pcall(function()
+            local t = getMeTrack(gId)
+            if t and not t.off and gData.group and gData.group:isExist() then
+                local pos = getLeadPos(gData.group)
+                if pos then
+                    meTrackUpdate(t, pos.x, pos.z)
+                end
+            end
+        end)
+    end
+    return timer.getTime() + meTrackPollTime
+end
+
 local function goRoute(group, path)
     if group and path and group:isExist() == true then
         local misTask = {
@@ -10118,6 +10222,11 @@ local function goRoute(group, path)
         local groupCon = group:getController()
         if groupCon then
             groupCon:setTask(misTask)
+            local t = getMeTrack(group:getID())
+            if t then -- no longer on the ME route: stop tracking until resumeMERoute
+                t.off = true
+                t.last = nil
+            end
             return true
         end
         return false
@@ -10303,56 +10412,65 @@ end
 -- Used only when AIEN.config.markerDebug is true (see the config area). To remove the visual debug: set it to false, or delete the "[DBG]" lines and this block.
 local ctMarks = {}
 local ctMarkId = 771000
--- resume the Mission Editor route after a reaction, from the first waypoint still ahead of the
--- group (moving straight to the last waypoint skipped the planned path, the road legs and the
+-- resume the Mission Editor route after a reaction, from the waypoint the group was heading to when it
+-- left the route (moving straight to the last waypoint skipped the planned path, the road legs and the
 -- waypoint tasks). Falls back to moveToPoint(fallbackDest) when there is no usable ME route
 local function resumeMERoute(group, fallbackDest, reqUseRoad)
     if not group or group:isExist() ~= true then
         return false
     end
-    local points = getMEroute(group)
+    local track = getMeTrack(group:getID())
     local lead = group:getUnit(1)
-    if points and #points > 1 and lead then
+    if track and lead then
         local gp = lead:getPosition().p
-        local function px(p) if p.point then return p.point.x end return p.x end
-        local function py(p) if p.point then return p.point.y end return p.y end
-        local function dd(ax, ay, bx, by) local dx, dy = ax-bx, ay-by return math.sqrt(dx*dx + dy*dy) end
+        local points = track.points
+        local k = track.nextWp
+        local path = {}
+        path[1] = {x = gp.x, y = gp.z, type = "Turning Point", action = "Off Road", speed = 8, ETA = 0, ETA_locked = false, speed_locked = true, task = {id = "ComboTask", params = {tasks = {}}}}
 
-        -- closest waypoint (the first one is the spawn point and is skipped)
-        local k, kd = nil, nil
-        for i = 2, #points do
-            local x, y = px(points[i]), py(points[i])
-            if x and y then
-                local d = dd(gp.x, gp.z, x, y)
-                if not kd or d < kd then
-                    k, kd = i, d
-                end
+        -- road leg: get on the road right after the start
+        if points[k].action == "On Road" then
+            local okR, rx, ry = pcall(land.getClosestPointOnRoads, 'roads', gp.x, gp.z)
+            if not okR or not rx or not ry then
+                rx, ry = gp.x, gp.z
             end
+            path[2] = {x = rx, y = ry, type = "Turning Point", action = "On Road", speed = points[k].speed or 8, ETA = 0, ETA_locked = false, speed_locked = true, task = {id = "ComboTask", params = {tasks = {}}}}
         end
-        if k then
-            -- already past it: go on from the next one
-            if k < #points then
-                local nx, ny = px(points[k+1]), py(points[k+1])
-                local kx, ky = px(points[k]), py(points[k])
-                if nx and kx and dd(gp.x, gp.z, nx, ny) < dd(kx, ky, nx, ny) then
-                    k = k + 1
+
+        -- follow the route from there. "Switch Waypoint" actions are resolved here, because their indexes refer
+        -- to the original route: on a closed loop the jump back is added again once the lap is complete
+        local newIndex = {} -- [ME waypoint] = position in the new path
+        local switch = nil
+        local i = k
+        while points[i] and not newIndex[i] do
+            local p = points[i]
+            local x, y = wpXY(p)
+            local wp = {x = x, y = y, type = p.type or "Turning Point", action = p.action or "Off Road", speed = p.speed or 8, name = p.name, ETA = 0, ETA_locked = false, speed_locked = true, task = p.task and deepCopy(p.task) or {id = "ComboTask", params = {tasks = {}}}}
+            path[#path+1] = wp
+            newIndex[i] = #path
+            local to, taskPos = wpSwitch(p, #points)
+            if to then
+                switch = table.remove(wp.task.params.tasks, taskPos)
+                for n, tsk in ipairs(wp.task.params.tasks) do
+                    tsk.number = n
                 end
             end
-            local path = {}
-            path[1] = {x = gp.x, y = gp.z, type = "Turning Point", action = "Off Road", speed = 8, ETA = 0, ETA_locked = false, speed_locked = true, task = {id = "ComboTask", params = {tasks = {}}}}
-            for i = k, #points do
-                local p = points[i]
-                local x, y = px(p), py(p)
-                if x and y then
-                    path[#path+1] = {x = x, y = y, type = p.type or "Turning Point", action = p.action or "Off Road", speed = p.speed or 8, name = p.name, ETA = 0, ETA_locked = false, speed_locked = true, task = p.task or {id = "ComboTask", params = {tasks = {}}}}
-                end
+            i = to or i + 1
+        end
+        if switch and newIndex[i] then
+            local tasks = path[#path].task.params.tasks
+            tasks[#tasks+1] = switch
+            switch.number = #tasks
+            switch.params.action.params.fromWaypointIndex = #path
+            switch.params.action.params.goToWaypointIndex = newIndex[i]
+        end
+
+        if goRoute(group, path) then
+            track.off = false -- back on the ME route
+            if AIEN.config.AIEN_debugProcessDetail then
+                env.info(("AIEN.resumeMERoute: " .. tostring(group:getName()) .. " resumes the ME route from waypoint " .. tostring(k)))
             end
-            if #path > 1 and goRoute(group, path) then
-                if AIEN.config.AIEN_debugProcessDetail then
-                    env.info(("AIEN.resumeMERoute: " .. tostring(group:getName()) .. " resumes the ME route from waypoint " .. tostring(k)))
-                end
-                return true
-            end
+            return true
         end
     end
     if fallbackDest then
@@ -15467,6 +15585,10 @@ function AIEN.performPhaseCycle()
 
     if PHASE == "Initialization" then
         populate_Db()
+        if not meTrackStarted then -- the initialization phase can run again
+            meTrackStarted = true
+            timer.scheduleFunction(meTrackCycle, nil, timer.getTime() + meTrackPollTime)
+        end
         phase_keys = nil
         phase_keys = createIterator(groundgroupsDb) -- focus phase_keys on groundgroupsDb
         phase_pos = 1
