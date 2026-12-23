@@ -14,12 +14,41 @@ on:
       tag:
         description: "Tag della release da aggiornare (es. v1.5.0.3401)"
         required: true
+      manuals_only:
+        description: "Sostituisci solo i PDF presenti in .github/release-manuals/ (niente zip)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
+# Un solo aggiornamento alla volta per ogni release
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
+  # Sostituisce nella release solo i PDF di .github/release-manuals/ del branch
+  # da cui si lancia il workflow; zip e altri allegati restano come sono.
+  manuals:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.manuals_only }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-manuals
+          persist-credentials: false
+      - name: Sostituisci i manuali
+        run: |
+          sha256sum .github/release-manuals/*.pdf
+          gh release upload "$TAG" -R "$REPO" --clobber .github/release-manuals/*.pdf
+
   assets:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.manuals_only) }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
