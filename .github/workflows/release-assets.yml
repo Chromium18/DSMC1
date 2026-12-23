@@ -22,6 +22,11 @@ on:
 permissions:
   contents: write
 
+# Un solo aggiornamento alla volta per ogni release
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   # Sostituisce nella release solo i PDF di .github/release-manuals/ del branch
   # da cui si lancia il workflow; zip e altri allegati restano come sono.
